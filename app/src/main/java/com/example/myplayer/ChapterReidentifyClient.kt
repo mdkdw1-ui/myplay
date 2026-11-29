@@ -79,7 +79,7 @@ object ChapterReidentifyClient {
 
     suspend fun fetchCurrentVideoId(): String? = withContext(Dispatchers.IO) {
         var conn: java.net.HttpURLConnection? = null
-        return try {
+        try {
             val url = java.net.URL("${ServerConfig.get()}/chapters/current_video")
             conn = url.openConnection() as java.net.HttpURLConnection
             conn.requestMethod = "GET"
