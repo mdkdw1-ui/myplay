@@ -172,6 +172,7 @@ class AudioPlayerActivity : AppCompatActivity() {
                         }
                         if (parsed.isNotEmpty()) {
                             currentChapters = parsed
+                            chapterTickView.update(currentChapters, mediaController?.duration ?: 0L)
                             val saved = org.json.JSONArray()
                             parsed.forEach { ch ->
                                 saved.put(org.json.JSONObject().apply {
@@ -192,6 +193,7 @@ class AudioPlayerActivity : AppCompatActivity() {
                     val mutable = currentChapters.toMutableList()
                     mutable[idx] = Chapter(mutable[idx].startMs, t)
                     currentChapters = mutable
+                    chapterTickView.update(currentChapters, mediaController?.duration ?: 0L)
 
                     val arr = org.json.JSONArray()
                     mutable.forEach { ch ->
@@ -1468,8 +1470,17 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
                                         requestChapterIdentify(chapter.startMs, true)
                                     }
                                     2 -> {
-                                        sheet.dismiss()
-                                        splitChapterAt(mediaController?.currentPosition ?: 0L)
+                                        val pos = mediaController?.currentPosition ?: 0L
+                                        if (pos <= 0L) {
+                                            android.widget.Toast.makeText(
+                                                this@AudioPlayerActivity,
+                                                "재생 위치를 확인할 수 없습니다",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            sheet.dismiss()
+                                            splitChapterAt(pos)
+                                        }
                                     }
                                     3 -> adjustChapterBoundary(chapter.startMs, "start", -1000L, sheet)
                                     4 -> adjustChapterBoundary(chapter.startMs, "start", 1000L, sheet)
@@ -1563,7 +1574,9 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
                     runOnUiThread {
                         android.widget.Toast.makeText(this@AudioPlayerActivity, "완료", android.widget.Toast.LENGTH_SHORT).show()
                         sheet?.dismiss()
-                        showChapterBottomSheet()
+                        if (sheet != null) {
+                            showChapterBottomSheet()
+                        }
                     }
                 } else {
                     runOnUiThread {
@@ -1697,7 +1710,9 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
                         if (title.isNotBlank() && durationSec > 0.0) {
                             val songStart = startMs.coerceAtLeast(0L)
                             val songEnd = songStart + (durationSec * 1000L).toLong()
-                            val videoDuration = mediaController?.duration ?: 0L
+                            val videoDuration = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                mediaController?.duration ?: 0L
+                            }
 
                             val newChapters = mutableListOf<Chapter>()
                             newChapters.add(Chapter(songStart, title))
@@ -1710,8 +1725,10 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
                                 .distinctBy { it.startMs }
                                 .sortedBy { it.startMs }
 
-                            currentChapters = merged
-                            startChapterWatcher()
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                currentChapters = merged
+                                startChapterWatcher()
+                            }
 
                             val arr = org.json.JSONArray()
                             merged.forEach { ch ->
