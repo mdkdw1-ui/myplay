@@ -132,10 +132,14 @@ object YouTubeStream {
     }
 
     /** 서버 /media_audio_only URL 반환 */
-    suspend fun fetchAudioOnlyFromServer(videoId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun fetchAudioOnlyFromServer(videoId: String, skipHead: Boolean = false): String? = withContext(Dispatchers.IO) {
         try {
             val token = getJwtToken() ?: return@withContext null
             val url = "$SERVER_API_URL/media_audio_only?v=$videoId&token=$token"
+            if (skipHead) {
+                // ★ 첫 재생은 HEAD 완복 없이 즉시 GET URL 사용
+                return@withContext url
+            }
             val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             conn.connectTimeout = 5000
             conn.readTimeout = 90000
@@ -274,7 +278,7 @@ suspend fun fetchBothUrls(videoId: String): Pair<String?, String?> = withContext
         // (NewPipe POT 로직 제거됨 - 서버 API 우선 사용)
 
         // ★★★ 1순위: 서버 API (WARP+POT)
-        val serverUrl = fetchAudioOnlyFromServer(videoId)
+        val serverUrl = fetchAudioOnlyFromServer(videoId, skipHead = false)
         if (!serverUrl.isNullOrBlank()) {
             val r = StreamResult(
                 videoUrl = null,

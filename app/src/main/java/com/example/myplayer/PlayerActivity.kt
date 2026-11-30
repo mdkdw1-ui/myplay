@@ -627,32 +627,7 @@ class PlayerActivity : AppCompatActivity() {
                 vdiag("updateChapterMetadata: 테슬라 메타 갱신 → $chapterTitle")
             }
 
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                try {
-                    runOnUiThread {
-                        findViewById<android.widget.TextView>(R.id.tvTitle)?.text = currentTitle
-                        findViewById<android.widget.TextView>(R.id.tvChannel)?.text = currentChannel
-                    }
-                    val mc2 = mediaController ?: return@postDelayed
-                    val item2 = mc2.currentMediaItem ?: return@postDelayed
-                    val url2 = item2.localConfiguration?.uri ?: return@postDelayed
-                    val origMeta = androidx.media3.common.MediaMetadata.Builder()
-                        .setTitle(currentTitle)
-                        .setArtist(currentChannel)
-                        .setArtworkUri(android.net.Uri.parse(currentThumb))
-                        .build()
-                    val origItem = androidx.media3.common.MediaItem.Builder()
-                        .setUri(url2)
-                        .setMediaId(item2.mediaId)
-                        .setMediaMetadata(origMeta)
-                        .build()
-                    val idx2 = mc2.currentMediaItemIndex
-                    if (idx2 >= 0 && idx2 < mc2.mediaItemCount) {
-                        mc2.replaceMediaItem(idx2, origItem)
-                        vdiag("updateChapterMetadata: 테슬라 메타 원복")
-                    }
-                } catch (_: Exception) {}
-            }, 5000)
+            // ★ 챕터 제목은 챕터 종료 시 별도 로직에서 원복
         } catch (e: Exception) {
             vdiag("updateChapterMetadata err: ${e.message}")
         }
@@ -3260,20 +3235,47 @@ private fun playNextRelated() {
         chapterSheetDialog?.dismiss()
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         chapterSheetDialog = dialog
-        val container = android.widget.LinearLayout(this).apply {
+        val inner = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(48, 32, 48, 48)
         }
+        val container = android.widget.ScrollView(this).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            isVerticalScrollBarEnabled = true
+        }
+        val currentPos = playerView.player?.currentPosition ?: 0L
+        val currentChapterIndex = chapters.indexOfLast { it.startMs <= currentPos }
+        var highlightedRow: android.view.View? = null
         for ((i, ch) in chapters.withIndex()) {
+            val isCurrent = i == currentChapterIndex
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 setPadding(0, 16, 0, 16)
                 gravity = android.view.Gravity.CENTER_VERTICAL
+                if (isCurrent) {
+                    setBackgroundColor(0x33FF2D55)
+                }
+            }
+            val tvTime = android.widget.TextView(this).apply {
+                text = fmtTime(ch.startMs)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                textSize = 13f
+                setTextColor(if (isCurrent) 0xFFFF2D55.toInt() else 0xFFAAAAAA.toInt())
             }
             val tv = android.widget.TextView(this).apply {
-                text = ch.title
+                text = if (isCurrent) "▶ ${ch.title}" else ch.title
                 layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 textSize = 16f
+                setTextColor(if (isCurrent) 0xFFFF2D55.toInt() else 0xFFDDDDDD.toInt())
+                if (isCurrent) {
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
                 setOnClickListener {
                     playerView.player?.seekTo(ch.startMs)
                     updateChapterMetadata(ch.title)
@@ -3285,12 +3287,20 @@ private fun playNextRelated() {
                 textSize = 12f
                 setOnClickListener { showChapterAdjustDialog(i) }
             }
+            row.addView(tvTime)
             row.addView(tv)
             row.addView(btn)
-            container.addView(row)
+            inner.addView(row)
+            if (isCurrent) {
+                highlightedRow = row
+            }
         }
+        container.addView(inner)
         dialog.setContentView(container)
         dialog.show()
+        highlightedRow?.post {
+            container.scrollTo(0, highlightedRow!!.top)
+        }
     }
 
     private fun showChapterAdjustDialog(index: Int) {

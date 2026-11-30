@@ -57,6 +57,18 @@ class AudioPlayerActivity : AppCompatActivity() {
     private val bgScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob() + bgExceptionHandler
     )
+
+    private fun isActivityAlive(): Boolean =
+        !isFinishing && !isDestroyed && window?.decorView?.isAttachedToWindow != false
+
+    private fun safeRunOnUiThread(block: () -> Unit) {
+        if (!isActivityAlive()) return
+        runOnUiThread(block)
+    }
+    private fun safeMediaController(): MediaController? {
+        if (!isActivityAlive()) return null
+        return mediaController
+    }
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var currentVideoId: String = ""
@@ -483,7 +495,7 @@ class AudioPlayerActivity : AppCompatActivity() {
             attachEqualizer()
             if (currentVideoId.isNotEmpty() && currentVideoId !in failedIds) {
                 // ★ 다중 조건으로 이미 재생 중인지 확인
-                val mc = mediaController
+                val mc = safeMediaController()
                 val prefVideoId = pref?.getString("current_video_id", null)
                 val mcState = mc?.playbackState ?: -1
                 val isPlayingState = mcState == Player.STATE_READY ||
@@ -688,9 +700,21 @@ if (currentChapters.isEmpty()) {
         }
     }
 
-    private fun prefetchNext() {
+    private fun prefetchNext(delayMs: Long = 0L) {
         if (isLocalMode) {
             diag("prefetch: local 모드 → skip")
+            return
+        }
+        if (delayMs > 0) {
+            bgScope.launch {
+                kotlinx.coroutines.delay(delayMs)
+                prefetchNext(0L)
+            }
+            return
+        }
+        val mcForReady = safeMediaController()
+        if (mcForReady == null || mcForReady.playbackState != Player.STATE_READY) {
+            diag("prefetch skip: player not READY (state=${mcForReady?.playbackState})")
             return
         }
         
@@ -762,7 +786,7 @@ if (currentChapters.isEmpty()) {
                 diag("prefetch: toPrefetch.size=${toPrefetch.size}, ids=${toPrefetch.map { it.videoId.take(11) }}")
                 if (toPrefetch.isNotEmpty()) {
                     diag("prefetch: ${toPrefetch.size}곡 순차 캐시 시작")
-                    bgScope.launch {
+                    kotlinx.coroutines.coroutineScope {
                         // ★ 3개 병렬 배치 (개별 timeout 30초)
                         val chunks = toPrefetch.chunked(2)
                         for ((batchIdx, batch) in chunks.withIndex()) {
@@ -915,7 +939,7 @@ if (currentChapters.isEmpty()) {
                 val result = ArtistExtractor.extract(vid, t, c)
                 if (vid == currentVideoId) {
                     currentArtist = result
-                    runOnUiThread { refreshMediaMetadata() }
+                    safeRunOnUiThread { refreshMediaMetadata() }
                 }
             } catch (e: Exception) { }
         }
@@ -925,7 +949,7 @@ if (currentChapters.isEmpty()) {
         if (currentVideoId.startsWith("local:")) return
         runOnUiThread {
             try {
-                val mc = mediaController ?: return@runOnUiThread
+                val mc = safeMediaController() ?: return@runOnUiThread
                 val item = mc.currentMediaItem ?: return@runOnUiThread
                 val url = item.localConfiguration?.uri?.toString() ?: return@runOnUiThread
 
@@ -995,7 +1019,7 @@ if (currentChapters.isEmpty()) {
                     currentTitle = first.title
                     currentChannel = first.channel
                     currentThumb = first.thumbnail
-                    runOnUiThread { updateUI() }
+                    safeRunOnUiThread { updateUI() }
                     loadAudio(first.videoId, isInitial = false)
                 }
                 return
@@ -1206,16 +1230,66 @@ if (chapters.isNotEmpty()) {
                     }
                     return@launch
                 }
-                runOnUiThread {
+                safeRunOnUiThread {
                     android.widget.Toast.makeText(
                         this@AudioPlayerActivity,
                         "챕터 재인식이 시작되었습니다",
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
                 }
+
+                // ★ 재인식 결과 폴링 및 자동 갱신
+                repeat(12) {
+                    kotlinx.coroutines.delay(5000)
+                    try {
+                        val resultUrl = "${ServerConfig.get()}/chapters/result?jobId=$jobId"
+                        val rc = java.net.URL(resultUrl).openConnection() as java.net.HttpURLConnection
+                        rc.requestMethod = "GET"
+                        rc.connectTimeout = 5000
+                        rc.readTimeout = 15000
+                        rc.setRequestProperty("Authorization", "Bearer $token")
+                        val rcode = rc.responseCode
+                        if (rcode !in 200..299) return@repeat
+                        val rtext = rc.inputStream.bufferedReader().use { it.readText() }
+                        val rjson = org.json.JSONObject(rtext)
+                        val status = rjson.optString("status", "")
+                        if (status != "complete") return@repeat
+                        val arr = rjson.optJSONArray("chapters") ?: return@repeat
+                        val titlesArr = rjson.optJSONArray("titles")
+                        val parsed = mutableListOf<Chapter>()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.getJSONObject(i)
+                            val title = titlesArr?.optString(i, "")?.takeIf { it.isNotBlank() }
+                                ?: o.optString("title", "구간 ${i + 1}")
+                            parsed.add(Chapter(o.optLong("startMs", 0L), title))
+                        }
+                        if (parsed.size < 2 || currentVideoId != videoId) return@repeat
+                        val merged = parsed.distinctBy { it.startMs }
+                        safeRunOnUiThread {
+                            currentChapters = merged
+                            lastShownChapterTitle = ""
+                            val saved = org.json.JSONArray()
+                            merged.forEach { ch ->
+                                saved.put(org.json.JSONObject().apply {
+                                    put("startMs", ch.startMs)
+                                    put("title", ch.title)
+                                })
+                            }
+                            getSharedPreferences("chapter_prefs", MODE_PRIVATE)
+                                .edit().putString("chapters", saved.toString()).apply()
+                            refreshMediaMetadata()
+                            android.widget.Toast.makeText(
+                                this@AudioPlayerActivity,
+                                "챕터 재인식 완료: ${merged.size}개",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        return@repeat
+                    } catch (_: Exception) {}
+                }
             } catch (e: Exception) {
                 diag("chapter reidentify err: ${e.message}")
-                runOnUiThread {
+                safeRunOnUiThread {
                     android.widget.Toast.makeText(
                         this@AudioPlayerActivity,
                         "챕터 재인식 오류: ${e.message}",
@@ -1395,7 +1469,7 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
                                     }
                                     2 -> {
                                         sheet.dismiss()
-                                        splitChapterAt(chapter.startMs)
+                                        splitChapterAt(mediaController?.currentPosition ?: 0L)
                                     }
                                     3 -> adjustChapterBoundary(chapter.startMs, "start", -1000L, sheet)
                                     4 -> adjustChapterBoundary(chapter.startMs, "start", 1000L, sheet)
@@ -1845,7 +1919,20 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
             tvChannel.text = currentChannel
         }
 
-        loadChapters(videoId)
+        if (isInitial) {
+            // ★ 첫 재생은 오디오 시작 우선: 챕터 로딩은 READY 후 지연
+            bgScope.launch {
+                kotlinx.coroutines.delay(1500)
+                val mc = mediaController
+                if (mc != null && mc.playbackState == Player.STATE_READY) {
+                    runOnUiThread { loadChapters(videoId) }
+                } else {
+                    diag("첫 재생 챕터 로딩 skip: player not READY")
+                }
+            }
+        } else {
+            loadChapters(videoId)
+        }
         } catch (e: Exception) {
             diag("loadAudio 동기화 에러: ${e.message}")
         }
@@ -2199,7 +2286,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
             } else {
                 try {
                     val r = kotlinx.coroutines.withTimeoutOrNull(90_000) {
-                        YouTubeStream.extractAudioOnly(videoId)
+                        YouTubeStream.extractAudioOnly(videoId, skipHead = true)
                     }
                     if (r == null) {
                         diag("❌ extract 25초 타임아웃: $videoId")
