@@ -764,7 +764,7 @@ if (currentChapters.isEmpty()) {
                     diag("prefetch: ${toPrefetch.size}곡 순차 캐시 시작")
                     bgScope.launch {
                         // ★ 3개 병렬 배치 (개별 timeout 30초)
-                        val chunks = toPrefetch.chunked(3)
+                        val chunks = toPrefetch.chunked(2)
                         for ((batchIdx, batch) in chunks.withIndex()) {
                             val deferreds = batch.mapIndexed { i, item ->
                                 bgScope.async(kotlinx.coroutines.Dispatchers.IO) {
@@ -2554,7 +2554,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                 bufferingWatchJob?.cancel()
                 bufferingWatchJob = bgScope.launch {
                     try {
-                        delay(30_000)
+                        delay(10_000)
                         if (bufferingStartMs > 0 &&
                             System.currentTimeMillis() - bufferingStartMs >= 30_000) {
                             diag("BUFFERING 30초 초과 → 다음 곡")
