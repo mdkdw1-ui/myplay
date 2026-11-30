@@ -2223,6 +2223,45 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
 
         bgScope.launch {
             diag("loadAudio($videoId) 시작")
+            // ★ reuse URL도 서버가 202(추출 미완료)일 수 있으므로 200까지 대기
+            run {
+                var reuseReady = false
+                for (attempt in 0 until 30) {
+                    try {
+                        val ready = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val conn = java.net.URL(reuseStreamUrl).openConnection() as java.net.HttpURLConnection
+                            conn.requestMethod = "HEAD"
+                            conn.connectTimeout = 10_000
+                            conn.readTimeout = 10_000
+                            conn.useCaches = false
+                            val code = conn.responseCode
+                            conn.disconnect()
+                            code == 200
+                        }
+                        if (ready) {
+                            reuseReady = true
+                            diag("reuse 오디오 준비 완료: $videoId (attempt=${attempt + 1})")
+                            break
+                        } else {
+                            diag("reuse 오디오 준비 대기: $videoId code=$code attempt=${attempt + 1}")
+                        }
+                    } catch (e: Exception) {
+                        diag("reuse 오디오 준비 확인 오류: ${e.message}")
+                    }
+                    kotlinx.coroutines.delay(2_000L)
+                }
+
+                if (!reuseReady) {
+                    diag("reuse 오디오 준비 실패: $videoId")
+                    runOnUiThread {
+                        Toast.makeText(this@AudioPlayerActivity, "오디오 준비 실패 → 다음 곡", Toast.LENGTH_SHORT).show()
+                    }
+                    loadingNext = false
+                    trySkipToNextInQueue(videoId)
+                    return@launch
+                }
+            }
+
             if (isInitial && reuseStreamUrl.isNotBlank() && videoId == currentVideoId) {
                 currentSubtitleUrl = reuseSubtitleUrl
                 val artist = currentArtist.ifBlank { currentChannel }
@@ -2394,6 +2433,45 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                 ?.putString("current_stream_url", useUrl)   // ★ 재사용용
                 ?.apply()
 
+            // ★ 오디오 서버가 202(추출 미완료)일 수 있으므로 200까지 대기
+            run {
+                var audioReady = false
+                for (attempt in 0 until 30) {
+                    try {
+                        val ready = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val conn = java.net.URL(useUrl).openConnection() as java.net.HttpURLConnection
+                            conn.requestMethod = "HEAD"
+                            conn.connectTimeout = 10_000
+                            conn.readTimeout = 10_000
+                            conn.useCaches = false
+                            val code = conn.responseCode
+                            conn.disconnect()
+                            code == 200
+                        }
+                        if (ready) {
+                            audioReady = true
+                            diag("오디오 준비 완료: $videoId (attempt=${attempt + 1})")
+                            break
+                        } else {
+                            diag("오디오 준비 대기: $videoId code=$code attempt=${attempt + 1}")
+                        }
+                    } catch (e: Exception) {
+                        diag("오디오 준비 확인 오류: ${e.message}")
+                    }
+                    kotlinx.coroutines.delay(2_000L)
+                }
+            
+                if (!audioReady) {
+                    diag("오디오 준비 실패: $videoId")
+                    runOnUiThread {
+                        Toast.makeText(this@AudioPlayerActivity, "오디오 준비 실패 → 다음 곡", Toast.LENGTH_SHORT).show()
+                    }
+                    loadingNext = false
+                    trySkipToNextInQueue(videoId)
+                    return@launch
+                }
+            }
+            
             lastMediaSetMs = System.currentTimeMillis()
             runOnUiThread {
                 // ★ ExoPlayer 큐 완전히 비우기 (transition 잔재 방지)
