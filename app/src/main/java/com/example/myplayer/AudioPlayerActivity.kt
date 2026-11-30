@@ -2243,7 +2243,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                             diag("reuse 오디오 준비 완료: $videoId (attempt=${attempt + 1})")
                             break
                         } else {
-                            diag("reuse 오디오 준비 대기: $videoId code=$code attempt=${attempt + 1}")
+                            diag("reuse 오디오 준비 대기: $videoId attempt=${attempt + 1}")
                         }
                     } catch (e: Exception) {
                         diag("reuse 오디오 준비 확인 오류: ${e.message}")
@@ -2453,7 +2453,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                             diag("오디오 준비 완료: $videoId (attempt=${attempt + 1})")
                             break
                         } else {
-                            diag("오디오 준비 대기: $videoId code=$code attempt=${attempt + 1}")
+                            diag("오디오 준비 대기: $videoId attempt=${attempt + 1}")
                         }
                     } catch (e: Exception) {
                         diag("오디오 준비 확인 오류: ${e.message}")
