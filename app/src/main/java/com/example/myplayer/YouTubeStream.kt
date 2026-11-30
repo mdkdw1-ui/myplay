@@ -272,13 +272,13 @@ suspend fun fetchBothUrls(videoId: String): Pair<String?, String?> = withContext
     }
 
     /** ★ 오디오 모드 전용: muxed 대신 audio-only 스트림 우선 */
-    suspend fun extractAudioOnly(videoId: String): StreamResult = withContext(Dispatchers.IO) {
+    suspend fun extractAudioOnly(videoId: String, skipHead: Boolean = false): StreamResult = withContext(Dispatchers.IO) {
         flog("A1 extractAudioOnly IO 진입: $videoId")
 
         // (NewPipe POT 로직 제거됨 - 서버 API 우선 사용)
 
         // ★★★ 1순위: 서버 API (WARP+POT)
-        val serverUrl = fetchAudioOnlyFromServer(videoId, skipHead = false)
+        val serverUrl = fetchAudioOnlyFromServer(videoId, skipHead = skipHead)
         if (!serverUrl.isNullOrBlank()) {
             val r = StreamResult(
                 videoUrl = null,
