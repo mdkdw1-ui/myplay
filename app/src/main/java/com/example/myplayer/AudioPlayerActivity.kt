@@ -2223,8 +2223,8 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
 
         bgScope.launch {
             diag("loadAudio($videoId) 시작")
-            // ★ reuse URL도 서버가 202(추출 미완료)일 수 있으므로 200까지 대기
-            run {
+            // ★ reuse URL이 있을 때만 서버 준비 상태를 확인한다.
+            if (reuseStreamUrl.isNotBlank()) run {
                 var reuseReady = false
                 for (attempt in 0 until 30) {
                     try {
