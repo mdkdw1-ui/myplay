@@ -9,11 +9,13 @@ import java.util.concurrent.atomic.AtomicReference
 object PlaybackWarmup {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lastWarmId = AtomicReference<String?>(null)
+    private val warmedIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     fun warm(videoId: String?) {
         val id = videoId?.takeIf { it.isNotBlank() } ?: return
         if (id.startsWith("local") || id.startsWith("localdownload")) return
         if (lastWarmId.getAndSet(id) == id) return
+        if (!warmedIds.add(id)) return
 
         scope.launch {
             // 1) 서버 /warm 호출 (백그라운드 다운로드 트리거)
