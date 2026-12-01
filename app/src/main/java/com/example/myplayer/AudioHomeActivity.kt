@@ -237,7 +237,7 @@ class AudioHomeActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
-        QueueManager.get(this).take(3).forEach {
+        QueueManager.get(this).take(2).forEach {
             PlaybackWarmup.warm(it.videoId)
         }
     }
