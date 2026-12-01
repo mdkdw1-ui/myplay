@@ -217,7 +217,7 @@ class AudioHomeActivity : AppCompatActivity() {
         val startChannel = firstVideo?.channel ?: pl.videos[0].channel
         val startThumb = firstVideo?.thumbnail ?: pl.videos[0].thumbnail
 
-        PlaybackWarmup.warm(startId)
+        PlaybackWarmup.cancelAndWarmNow(startId)
         val startIdx = pl.videos.indexOfFirst { it.videoId == startId }
             .coerceAtLeast(0)
 
