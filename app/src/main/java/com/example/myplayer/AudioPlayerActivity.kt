@@ -1923,8 +1923,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
         // ★ 재생 시작 전 기존 프리페치 중단 (자원 경쟁 방지)
         try {
             prefetchJob?.cancel()
-            prefetchedStreams.clear()
-            diag("loadAudio: 기존 프리페치 취소 및 캐시 클리어")
+            diag("loadAudio: 기존 프리페치 작업 취소, 캐시 유지")
         } catch (_: Exception) {}
 
         // ★★★ [최종 수정] 3곳 동시 동기화 (변수, QueueManager, prefs) ★★★
