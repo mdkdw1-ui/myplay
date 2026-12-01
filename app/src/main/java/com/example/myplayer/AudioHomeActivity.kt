@@ -235,4 +235,11 @@ class AudioHomeActivity : AppCompatActivity() {
             putExtra("FROM_PLAYLIST", true)  // ★ 큐 유지
         })
     }
+    override fun onResume() {
+        super.onResume()
+        QueueManager.get(this).take(3).forEach {
+            PlaybackWarmup.warm(it.videoId)
+        }
+    }
+
 }
