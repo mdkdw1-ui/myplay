@@ -1386,7 +1386,7 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
         lastShownChapterTitle = ""
         chapterWatcherJob = lifecycleScope.let { scope ->
             kotlinx.coroutines.CoroutineScope(scope.coroutineContext).launch {
-                while (isActive) {
+                while (isActive && !isDestroyed && !isFinishing) {
                     try {
                         val mc = mediaController
                         chapterTickView.update(currentChapters, mc?.duration ?: 0L)
@@ -2340,7 +2340,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                         YouTubeStream.extractAudioOnly(videoId, skipHead = true)
                     }
                     if (r == null) {
-                        diag("❌ extract 25초 타임아웃: $videoId")
+                        diag("❌ extract 90초 타임아웃: $videoId")
                         runOnUiThread {
                             Toast.makeText(this@AudioPlayerActivity,
                                 "스트림 추출 타임아웃 → 다음 곡", Toast.LENGTH_SHORT).show()
@@ -2692,7 +2692,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                 bufferingWatchJob?.cancel()
                 bufferingWatchJob = bgScope.launch {
                     try {
-                        while (isActive) {
+                        while (isActive && !isDestroyed && !isFinishing) {
                             delay(10_000)
                             if (bufferingStartMs > 0 &&
                                 System.currentTimeMillis() - bufferingStartMs >= 30_000) {
@@ -4640,6 +4640,9 @@ private fun startPositionAutoSave() {
     }
 
     override fun onDestroy() {
+        bufferingWatchJob?.cancel()
+        bufferingWatchJob = null
+        bufferingStartMs = 0L
         stopChapterWatcher()
         try { skipReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try { unregisterReceiver(titleUpdateReceiver) } catch (_: Exception) {}
