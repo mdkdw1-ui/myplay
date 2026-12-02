@@ -80,7 +80,10 @@ class ChapterReidentifyService : AccessibilityService() {
                     if (vid.isNullOrBlank()) return@launch
                     prefs.edit().putString("current_video_id", vid).apply()
                 }
-                val pos = PlaybackService.exoPlayer?.currentPosition ?: 0L
+                val player = PlaybackService.exoPlayer
+                val pos = player?.currentPosition ?: 0L
+                val isPlaying = player?.isPlaying == true
+                val playbackState = player?.playbackState ?: -1
                 val requestKey = listOf(vid, artist, songTitle)
                 if (inFlight || lastSubmittedKey == requestKey) return@launch
                 inFlight = true
@@ -89,7 +92,7 @@ class ChapterReidentifyService : AccessibilityService() {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     android.widget.Toast.makeText(applicationContext, "챕터 식별 중… (최대 1분)", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                val r = ChapterReidentifyClient.fixChapter(vid, pos, songTitle, artist)
+                val r = ChapterReidentifyClient.fixChapter(vid, pos, songTitle, artist, isPlaying, playbackState)
                 android.util.Log.d("ChapterReidentify", "fix result ok=${r.ok} title=${r.title} source=${r.source}")
                 if (!r.added) {
                     val msg = when (r.reason) {
