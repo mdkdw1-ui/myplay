@@ -79,7 +79,7 @@ object PlaybackWarmup {
         }
     }
 
-    private fun extractLocalAudio(id: String) {
+    private suspend fun extractLocalAudio(id: String) {
         try {
             YouTubeStream.extractAudioOnly(id)
         } catch (_: Exception) {
