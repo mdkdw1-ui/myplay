@@ -2,6 +2,7 @@ package com.example.myplayer
 
 import android.app.PendingIntent
 import android.content.Context
+import okhttp3.OkHttpClient
 import android.content.Intent
 import android.view.KeyEvent
 import android.net.Uri
@@ -25,6 +26,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 class PlaybackService : MediaSessionService() {
+
+    private val okHttpClient = OkHttpClient()
+
 
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -185,9 +189,8 @@ override fun onCreate() {
         // ★ content:// (로컬 파일), http:// (스트리밍) 모두 지원하는 DataSource
         // ★ newpipe-local URL은 폰 IP로 재생 (WARP 프록시 우회)
         // ★ WARP 프록시 (서버 40001) 경유 - 이 앱만 WARP 통과
-        val httpDataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory()
+        val httpDataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okHttpClient)
             .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12) gzip")
-            .setAllowCrossProtocolRedirects(true)
 
         val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, httpDataSourceFactory)
 
@@ -1169,9 +1172,8 @@ private fun nextTrack() {
         ): Boolean {
             val player = exoPlayer ?: return false
             return try {
-                val dataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory()
+                val dataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okHttpClient)
                     .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12) gzip")
-                    .setAllowCrossProtocolRedirects(true)
 
                 val videoSource = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSourceFactory)
                     .createMediaSource(
