@@ -13,7 +13,9 @@ object ChapterReidentifyClient {
         videoId: String,
         startMs: Long,
         newTitle: String,
-        artist: String? = null
+        artist: String? = null,
+        isPlaying: Boolean = false,
+        playbackState: Int = -1
     ): ReidentifyResult = withContext(Dispatchers.IO) {
         val token = getJwtToken()
             ?: return@withContext ReidentifyResult(false, "", "", 0L)
@@ -23,6 +25,8 @@ object ChapterReidentifyClient {
             put("positionMs", startMs)
             put("title", newTitle)
             if (!artist.isNullOrBlank()) put("artist", artist)
+            put("isPlaying", isPlaying)
+            put("playbackState", playbackState)
         }.toString()
 
         val conn = URL("${ServerConfig.get()}/chapters/identify_manual")
