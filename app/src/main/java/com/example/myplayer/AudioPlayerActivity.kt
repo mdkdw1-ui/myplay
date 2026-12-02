@@ -4019,7 +4019,7 @@ val touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
         if (mediaController?.currentMediaItem?.mediaId == videoId &&
             (mediaController?.isPlaying == true || mediaController?.playWhenReady == true)) {
             diag("checkResume: 이미 재생 중 → 스킵")
-            loadAudio(videoId, isInitial = true)
+            
             return
         }
 
