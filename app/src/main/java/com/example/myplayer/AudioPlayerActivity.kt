@@ -1242,7 +1242,7 @@ if (chapters.isNotEmpty()) {
 
                 // ★ 재인식 결과 폴링 및 자동 갱신
                 var attempts = 0
-                while (attempts < 3) {
+                while (attempts < 10) {
                     kotlinx.coroutines.delay(15000)
                     attempts++
                     try {
@@ -1282,6 +1282,8 @@ if (chapters.isNotEmpty()) {
                             getSharedPreferences("chapter_prefs", MODE_PRIVATE)
                                 .edit().putString("chapters", saved.toString()).apply()
                             refreshMediaMetadata()
+                            startChapterWatcher()
+                            chapterTickView.update(currentChapters, mediaController?.duration ?: 0L)
                             android.widget.Toast.makeText(
                                 this@AudioPlayerActivity,
                                 "챕터 재인식 완료: ${merged.size}개",
