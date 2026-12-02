@@ -794,7 +794,7 @@ if (currentChapters.isEmpty()) {
                         for ((batchIdx, batch) in chunks.withIndex()) {
                             val deferreds = batch.mapIndexed { i, item ->
                                 bgScope.async(kotlinx.coroutines.Dispatchers.IO) {
-                                    val idx = batchIdx * 3 + i
+                                    val idx = batchIdx * 2 + i
                                     try {
                                         if (prefetchedStreams.containsKey(item.videoId)) {
                                             diag("prefetch skip (이미 캐시): ${item.videoId}")
@@ -1241,8 +1241,10 @@ if (chapters.isNotEmpty()) {
                 }
 
                 // ★ 재인식 결과 폴링 및 자동 갱신
-                repeat(12) {
-                    kotlinx.coroutines.delay(5000)
+                var attempts = 0
+                while (attempts < 3) {
+                    kotlinx.coroutines.delay(15000)
+                    attempts++
                     try {
                         val resultUrl = "${ServerConfig.get()}/chapters/result?jobId=$jobId"
                         val rc = java.net.URL(resultUrl).openConnection() as java.net.HttpURLConnection
@@ -1251,12 +1253,12 @@ if (chapters.isNotEmpty()) {
                         rc.readTimeout = 15000
                         rc.setRequestProperty("Authorization", "Bearer $token")
                         val rcode = rc.responseCode
-                        if (rcode !in 200..299) return@repeat
+                        if (rcode !in 200..299) continue
                         val rtext = rc.inputStream.bufferedReader().use { it.readText() }
                         val rjson = org.json.JSONObject(rtext)
                         val status = rjson.optString("status", "")
-                        if (status != "complete") return@repeat
-                        val arr = rjson.optJSONArray("chapters") ?: return@repeat
+                        if (status != "complete") continue
+                        val arr = rjson.optJSONArray("chapters") ?: continue
                         val titlesArr = rjson.optJSONArray("titles")
                         val parsed = mutableListOf<Chapter>()
                         for (i in 0 until arr.length()) {
@@ -1265,7 +1267,7 @@ if (chapters.isNotEmpty()) {
                                 ?: o.optString("title", "구간 ${i + 1}")
                             parsed.add(Chapter(o.optLong("startMs", 0L), title))
                         }
-                        if (parsed.size < 2 || currentVideoId != videoId) return@repeat
+                        if (parsed.size < 2 || currentVideoId != videoId) continue
                         val merged = parsed.distinctBy { it.startMs }
                         safeRunOnUiThread {
                             currentChapters = merged
@@ -1286,7 +1288,7 @@ if (chapters.isNotEmpty()) {
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
-                        return@repeat
+                        break
                     } catch (_: Exception) {}
                 }
             } catch (e: Exception) {
@@ -1962,12 +1964,18 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
         if (isInitial) {
             // ★ 첫 재생은 오디오 시작 우선: 챕터 로딩은 READY 후 지연
             bgScope.launch {
-                kotlinx.coroutines.delay(1500)
-                val mc = mediaController
-                if (mc != null && mc.playbackState == Player.STATE_READY) {
-                    runOnUiThread { loadChapters(videoId) }
-                } else {
-                    diag("첫 재생 챕터 로딩 skip: player not READY")
+                var attempts = 0
+                while (attempts < 5) {
+                    kotlinx.coroutines.delay(2000)
+                    attempts++
+                    val mc = mediaController
+                    if (mc != null && mc.playbackState == Player.STATE_READY) {
+                        runOnUiThread { loadChapters(videoId) }
+                        break
+                    }
+                    if (attempts == 5) {
+                        diag("첫 재생 챕터 로딩 skip: player not READY after 5 attempts")
+                    }
                 }
             }
         } else {
@@ -2682,11 +2690,14 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                 bufferingWatchJob?.cancel()
                 bufferingWatchJob = bgScope.launch {
                     try {
-                        delay(10_000)
-                        if (bufferingStartMs > 0 &&
-                            System.currentTimeMillis() - bufferingStartMs >= 30_000) {
-                            diag("BUFFERING 30초 초과 → 다음 곡")
-                            trySkipToNextInQueue(currentVideoId)
+                        while (isActive) {
+                            delay(10_000)
+                            if (bufferingStartMs > 0 &&
+                                System.currentTimeMillis() - bufferingStartMs >= 30_000) {
+                                diag("BUFFERING 30초 초과 → 다음 곡")
+                                trySkipToNextInQueue(currentVideoId)
+                                break
+                            }
                         }
                     } catch (_: Exception) {}
                 }
