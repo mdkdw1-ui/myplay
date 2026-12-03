@@ -22,7 +22,7 @@ object PlaybackWarmup {
         if (!warmedIds.add(id)) return
 
         scope.launch {
-            requestServerWarm(id)
+            requestServerWarm(id, dl = 0)
         }
     }
 
@@ -40,11 +40,11 @@ object PlaybackWarmup {
         lastWarmId.set(id)
 
         scope.launch {
-            requestServerWarm(id)
+            requestServerWarm(id, dl = 1)
         }
     }
 
-    private fun requestServerWarm(id: String) {
+    private fun requestServerWarm(id: String, dl: Int = 0) {
         try {
             val token = try {
                 MyApp.instance.getSharedPreferences(
@@ -56,7 +56,7 @@ object PlaybackWarmup {
             }
 
             if (!token.isNullOrBlank()) {
-                val url = "${ServerConfig.get()}/warm?v=$id&token=$token"
+                val url = "${ServerConfig.get()}/warm?v=$id&token=$token&dl=$dl"
                 val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                 conn.connectTimeout = 3000
                 conn.readTimeout = 5000
