@@ -34,3 +34,6 @@ fix_prev.py
 fix_next.py
 fix_api.py
 *.bak
+
+_backup_app_*/
+update_app*.sh
