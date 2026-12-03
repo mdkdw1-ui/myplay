@@ -1900,28 +1900,9 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
     }
 
     private fun warmUpAudio(videoId: String) {
-        if (videoId.isBlank() || videoId.startsWith("local:")) return
-        bgScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            var conn: java.net.HttpURLConnection? = null
-            try {
-                val token = getSharedPreferences("server_auth", MODE_PRIVATE)
-                    .getString("jwt", "") ?: ""
-                if (token.isBlank()) return@launch
-                val url = "${ServerConfig.get()}/warm?v=$videoId&token=$token"
-                conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                conn.requestMethod = "GET"
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                conn.useCaches = false
-                val code = conn.responseCode
-                diag("warmUp($videoId): code=$code")
-            } catch (e: Exception) {
-                diag("warmUp($videoId) 오류: ${e.message}")
-            } finally {
-                runCatching { conn?.disconnect() }
-            }
-        }
-    }
+    if (videoId.isBlank() || videoId.startsWith("local:")) return
+    PlaybackWarmup.cancelAndWarmNow(videoId)
+}
 
 private fun loadAudio(videoId: String, isInitial: Boolean = false) {
         // ★ 재생 시작 전 기존 프리페치 중단 (자원 경쟁 방지)
