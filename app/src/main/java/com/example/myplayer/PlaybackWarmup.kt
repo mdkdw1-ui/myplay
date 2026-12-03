@@ -16,14 +16,13 @@ object PlaybackWarmup {
     /** 일반 프리패치: 중복 방지 */
     fun warm(videoId: String?) {
         val id = videoId?.takeIf { it.isNotBlank() } ?: return
-        if (id.startsWith("local") || id.startsWith("localdownload")) return
+        if (id.startsWith("local:") || id.startsWith("local:download:")) return
 
         if (lastWarmId.getAndSet(id) == id) return
         if (!warmedIds.add(id)) return
 
         scope.launch {
             requestServerWarm(id)
-            extractLocalAudio(id)
         }
     }
 
@@ -35,14 +34,13 @@ object PlaybackWarmup {
      */
     fun cancelAndWarmNow(videoId: String?) {
         val id = videoId?.takeIf { it.isNotBlank() } ?: return
-        if (id.startsWith("local") || id.startsWith("localdownload")) return
+        if (id.startsWith("local:") || id.startsWith("local:download:")) return
 
         warmedIds.remove(id)
         lastWarmId.set(id)
 
         scope.launch {
             requestServerWarm(id)
-            extractLocalAudio(id)
         }
     }
 

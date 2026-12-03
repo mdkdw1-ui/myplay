@@ -683,15 +683,15 @@ if (currentChapters.isEmpty()) {
                 MyApp.instance.getSharedPreferences("server_auth", android.content.Context.MODE_PRIVATE)
                     .getString("jwt", null)
             } catch (_: Exception) { null } ?: return@launch
-            videoIds.take(10).forEach { vid ->
+            videoIds.take(5).forEach { vid ->
                 try {
-                    for (ep in listOf("media_audio_only", "media_video_only")) {
+                    for (ep in listOf("media_audio_only")) {
                         try {
                             val url = "${ServerConfig.get()}/$ep?v=$vid&token=$token"
                             val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                            conn.requestMethod = "GET"
-                            conn.connectTimeout = 3000
-                            conn.readTimeout = 10000
+                            conn.requestMethod = "HEAD"
+                            conn.connectTimeout = 5000
+                            conn.readTimeout = 15000
                             conn.setRequestProperty("Authorization", "Bearer $token")
                             conn.responseCode
                             diag("prefetchRadio5: $ep $vid")
