@@ -800,7 +800,7 @@ if (currentChapters.isEmpty()) {
                                             diag("prefetch skip (이미 캐시): ${item.videoId}")
                                             return@async null
                                         }
-                                        if (prefetchedStreams.size >= 5) return@async null
+                                        if (prefetchedStreams.size >= 15) return@async null
                                         diag("prefetch 시작[$idx]: ${item.videoId}")
                                         val result = kotlinx.coroutines.withTimeoutOrNull(30_000) {
                                             YouTubeStream.extractAudioOnly(item.videoId)
