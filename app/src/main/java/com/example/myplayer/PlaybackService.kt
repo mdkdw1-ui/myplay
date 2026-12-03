@@ -25,6 +25,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private val okHttpClient = OkHttpClient.Builder()
@@ -184,8 +185,8 @@ override fun onCreate() {
             .setBufferDurationsMs(
                 2_000,      // minBufferMs: 2초
                 60_000,     // maxBufferMs: 1분
-                100,        // bufferForPlaybackMs: 100ms
-                1_000       // bufferForPlaybackAfterRebufferMs: 1초
+                50,        // bufferForPlaybackMs: 100ms
+                500       // bufferForPlaybackAfterRebufferMs: 1초
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .setTargetBufferBytes(50 * 1024 * 1024)   // 200 → 50MB
@@ -197,7 +198,17 @@ override fun onCreate() {
         val httpDataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okHttpClient)
             .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12) gzip")
 
-        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val stableCacheKeyFactory = androidx.media3.datasource.cache.CacheKeyFactory { dataSpec ->
+            val uri = dataSpec.uri
+            val v = uri.getQueryParameter("v")
+            if (uri.path?.startsWith("/media") == true && !v.isNullOrBlank()) "${uri.path}?v=$v" else uri.toString()
+        }
+        val cacheDataSourceFactory = androidx.media3.datasource.cache.CacheDataSource.Factory()
+            .setCache(getOrCreateCache(applicationContext))
+            .setUpstreamDataSourceFactory(httpDataSourceFactory)
+            .setCacheKeyFactory(stableCacheKeyFactory)
+            .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, cacheDataSourceFactory)
 
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
 
@@ -1159,6 +1170,18 @@ private fun nextTrack() {
     }
 
     companion object {
+        @Volatile private var mediaCache: androidx.media3.datasource.cache.SimpleCache? = null
+        @Volatile private var cacheDbProvider: androidx.media3.database.StandaloneDatabaseProvider? = null
+        fun getOrCreateCache(context: Context): androidx.media3.datasource.cache.SimpleCache {
+            return mediaCache ?: synchronized(this) {
+                mediaCache ?: run {
+                    val dir = java.io.File(context.cacheDir, "media_audio_cache")
+                    val evictor = androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor(150L * 1024L * 1024L)
+                    val db = cacheDbProvider ?: androidx.media3.database.StandaloneDatabaseProvider(context.applicationContext).also { cacheDbProvider = it }
+                    androidx.media3.datasource.cache.SimpleCache(dir, evictor, db).also { mediaCache = it }
+                }
+            }
+        }
         var exoPlayer: ExoPlayer? = null
             private set
         var nextTrackHandler: (() -> Unit)? = null
