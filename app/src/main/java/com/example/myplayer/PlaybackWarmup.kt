@@ -56,7 +56,7 @@ object PlaybackWarmup {
             }
 
             if (!token.isNullOrBlank()) {
-                val url = "${ServerConfig.get()}/warm?v=$id&token=$token&dl=$dl"
+                val url = "${ServerConfig.get()}/preload?v=$id&token=$token&dl=$dl"
                 val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                 conn.connectTimeout = 3000
                 conn.readTimeout = 5000
