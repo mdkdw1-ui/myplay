@@ -255,6 +255,7 @@ class SearchActivity : AppCompatActivity() {
             nextContinuation = page.continuation
             tvStatus.text = "${page.videos.size}개 · ${elapsed}ms"
             adapter.submit(page.videos)
+            page.videos.take(3).forEach { PlaybackWarmup.warm(it.videoId) }
         }
     }
 }

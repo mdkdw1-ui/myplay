@@ -13,6 +13,7 @@ import android.widget.Toast
 object PlayModeChooser {
 
     fun show(ctx: Context, video: VideoItem) {
+        PlaybackWarmup.warm(video.videoId)
         val titleShort = video.title.take(50)
         AlertDialog.Builder(ctx)
             .setTitle(titleShort)
@@ -27,6 +28,7 @@ object PlayModeChooser {
     }
 
     fun showHomeVideo(ctx: Context, video: HomeVideo) {
+        PlaybackWarmup.warm(video.videoId)
         val titleShort = video.title.take(50)
         AlertDialog.Builder(ctx)
             .setTitle(titleShort)
@@ -55,7 +57,7 @@ object PlayModeChooser {
     }
 
     private fun openAudio(ctx: Context, video: VideoItem) {
-        PlaybackWarmup.warm(video.videoId)
+        PlaybackWarmup.cancelAndWarmNow(video.videoId)
         try {
             QueueManager.clear(ctx)
             ctx.startActivity(Intent(ctx, AudioPlayerActivity::class.java).apply {
