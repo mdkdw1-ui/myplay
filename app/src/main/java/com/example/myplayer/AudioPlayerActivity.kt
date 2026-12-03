@@ -689,7 +689,7 @@ if (currentChapters.isEmpty()) {
                         try {
                             val url = "${ServerConfig.get()}/$ep?v=$vid&token=$token"
                             val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                            conn.requestMethod = "HEAD"
+                            conn.requestMethod = "GET"
                             conn.connectTimeout = 3000
                             conn.readTimeout = 10000
                             conn.setRequestProperty("Authorization", "Bearer $token")
@@ -1909,7 +1909,7 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
                 if (token.isBlank()) return@launch
                 val url = "${ServerConfig.get()}/warm?v=$videoId&token=$token"
                 conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                conn.requestMethod = "HEAD"
+                conn.requestMethod = "GET"
                 conn.connectTimeout = 5000
                 conn.readTimeout = 5000
                 conn.useCaches = false
