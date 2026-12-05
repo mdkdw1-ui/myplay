@@ -19,6 +19,7 @@ object PlaybackWarmup {
         if (id.startsWith("local:") || id.startsWith("local:download:")) return
 
         if (lastWarmId.getAndSet(id) == id) return
+        if (warmedIds.size > 200) warmedIds.clear()
         if (!warmedIds.add(id)) return
 
         scope.launch {
@@ -57,12 +58,12 @@ object PlaybackWarmup {
 
             if (!token.isNullOrBlank()) {
                 val url = "${ServerConfig.get()}/preload?v=$id&token=$token&dl=$dl"
-                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 3000
-                conn.readTimeout = 5000
-                conn.requestMethod = "GET"
-                val code = conn.responseCode
-                conn.disconnect()
+                val client = MyApp.sharedHttpClient.newBuilder()
+                    .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+                val req = okhttp3.Request.Builder().url(url).get().build()
+                val code = client.newCall(req).execute().use { it.code }
 
                 android.util.Log.d(
                     "PlaybackWarmup",

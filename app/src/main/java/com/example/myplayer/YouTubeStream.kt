@@ -55,16 +55,17 @@ object YouTubeStream {
                 return@withContext null
             }
 
-            // ★ 1순위: /media (파일 캐시 폴링)
             val liveUrl = "$SERVER_API_URL/media?v=$videoId&token=$token"
             try {
-                val lConn = java.net.URL(liveUrl).openConnection() as java.net.HttpURLConnection
-                lConn.connectTimeout = 3000
-                lConn.readTimeout = 45000
-                lConn.requestMethod = "HEAD"
-                lConn.setRequestProperty("Authorization", "Bearer $token")
-                lConn.setRequestProperty("Range", "bytes=0-0")
-                if (lConn.responseCode in listOf(200, 206)) {
+                val c1 = MyApp.sharedHttpClient.newBuilder()
+                    .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+                val req1 = okhttp3.Request.Builder().url(liveUrl).head()
+                    .header("Authorization", "Bearer $token")
+                    .header("Range", "bytes=0-0").build()
+                val code1 = c1.newCall(req1).execute().use { it.code }
+                if (code1 in listOf(200, 206)) {
                     flogServer("OK media_live=$liveUrl")
                     return@withContext liveUrl
                 }
@@ -72,24 +73,22 @@ object YouTubeStream {
                 flogServer("media_live err: ${e.message}")
             }
 
-            // ★ 2순위: /media (비동기 다운로드 폴링)
             flogServer("fallback to /media (polling)")
             val mediaUrl = "$SERVER_API_URL/media?v=$videoId&token=$token"
+            val c2 = MyApp.sharedHttpClient.newBuilder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
             var attempts = 0
-            while (attempts < 30) { // ★ 30초 (prefetch 빨리 실패)
-                val conn = java.net.URL(mediaUrl).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 5000
-                conn.readTimeout = 45000
-                conn.requestMethod = "HEAD"
-                conn.setRequestProperty("Authorization", "Bearer $token")
-                conn.setRequestProperty("Range", "bytes=0-0")
-                val code = conn.responseCode
-
+            while (attempts < 30) {
+                val req2 = okhttp3.Request.Builder().url(mediaUrl).head()
+                    .header("Authorization", "Bearer $token")
+                    .header("Range", "bytes=0-0").build()
+                val code = c2.newCall(req2).execute().use { it.code }
                 if (code in listOf(200, 206)) {
                     flogServer("OK mediaUrl=$mediaUrl (ready after ${attempts}s)")
                     return@withContext mediaUrl
                 } else if (code == 202) {
-                    // 다운로드 중 -> 1초 대기 후 재시도
                     if (attempts % 5 == 0) flogServer("media downloading... (${attempts}s)")
                     kotlinx.coroutines.delay(1000)
                     attempts++
@@ -106,21 +105,20 @@ object YouTubeStream {
         }
     }
 
-
-    /** 서버 /media_video_only URL 반환 (WARP 프록시) */
-    suspend fun fetchVideoOnlyFromServer(videoId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun fetchVideoOnlyFromServer(videoId: String, skipHead: Boolean = false): String? = withContext(Dispatchers.IO) {
         try {
             val token = getJwtToken() ?: return@withContext null
             val url = "$SERVER_API_URL/media_video_only?v=$videoId&token=$token"
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 5000
-            conn.readTimeout = 90000
-            conn.requestMethod = "HEAD"
-            conn.setRequestProperty("Authorization", "Bearer $token")
-            // ★★★ [수정] Range Request 지원 확인 (앞부분 1바이트만) ★★★
-            conn.setRequestProperty("Range", "bytes=0-0")
-            val code = conn.responseCode
-            if (code !in listOf(200, 206, 202)) {   // ★ 202 = background 시작
+            if (skipHead) return@withContext url
+            val client = MyApp.sharedHttpClient.newBuilder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val req = okhttp3.Request.Builder().url(url).head()
+                .header("Authorization", "Bearer $token")
+                .header("Range", "bytes=0-0").build()
+            val code = client.newCall(req).execute().use { it.code }
+            if (code !in listOf(200, 206, 202)) {
                 flogServer("HEAD /media_video_only $code")
                 return@withContext null
             }
@@ -131,24 +129,20 @@ object YouTubeStream {
         }
     }
 
-    /** 서버 /media_audio_only URL 반환 */
     suspend fun fetchAudioOnlyFromServer(videoId: String, skipHead: Boolean = false): String? = withContext(Dispatchers.IO) {
         try {
             val token = getJwtToken() ?: return@withContext null
             val url = "$SERVER_API_URL/media_audio_only?v=$videoId&token=$token"
-            if (skipHead) {
-                // ★ 첫 재생은 HEAD 완복 없이 즉시 GET URL 사용
-                return@withContext url
-            }
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 5000
-            conn.readTimeout = 90000
-            conn.requestMethod = "HEAD"
-            conn.setRequestProperty("Authorization", "Bearer $token")
-            // ★★★ [수정] Range Request 지원 확인 (앞부분 1바이트만) ★★★
-            conn.setRequestProperty("Range", "bytes=0-0")
-            val code = conn.responseCode
-            if (code !in listOf(200, 206, 202)) {   // ★ 202 = background 다운로드 시작됨 (성공)
+            if (skipHead) return@withContext url
+            val client = MyApp.sharedHttpClient.newBuilder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val req = okhttp3.Request.Builder().url(url).head()
+                .header("Authorization", "Bearer $token")
+                .header("Range", "bytes=0-0").build()
+            val code = client.newCall(req).execute().use { it.code }
+            if (code !in listOf(200, 206, 202)) {
                 flogServer("HEAD /media_audio_only $code")
                 return@withContext null
             }
@@ -159,46 +153,52 @@ object YouTubeStream {
         }
     }
 
-
-    /** ★ 서버 /media_urls에서 video+audio URL을 한 번에 병렬로 획득 */
     suspend fun fetchMetadata(videoId: String): Triple<String, String, Long> = withContext(Dispatchers.IO) {
-    try {
-        val token = getJwtToken() ?: return@withContext Triple("", "", 0L)
-        val url = "$SERVER_API_URL/metadata?v=$videoId&token=$token"
-        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-        conn.connectTimeout = 5000
-        conn.readTimeout = 30000
-        conn.setRequestProperty("Authorization", "Bearer $token")
-        if (conn.responseCode !in 200..299) {
-            flogServer("/metadata HTTP ${conn.responseCode}")
-            return@withContext Triple("", "", 0L)
+        try {
+            val token = getJwtToken() ?: return@withContext Triple("", "", 0L)
+            val url = "$SERVER_API_URL/metadata?v=$videoId&token=$token"
+            val client = MyApp.sharedHttpClient.newBuilder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val req = okhttp3.Request.Builder().url(url).get()
+                .header("Authorization", "Bearer $token").build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    flogServer("/metadata HTTP ${resp.code}")
+                    return@withContext Triple("", "", 0L)
+                }
+                resp.body?.string() ?: ""
+            }
+            val json = org.json.JSONObject(body)
+            Triple(
+                json.optString("description", ""),
+                json.optString("title", ""),
+                json.optLong("duration", 0L)
+            )
+        } catch (e: Exception) {
+            flogServer("/metadata err: ${e.message}")
+            Triple("", "", 0L)
         }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
-        val json = org.json.JSONObject(body)
-        Triple(
-            json.optString("description", ""),
-            json.optString("title", ""),
-            json.optLong("duration", 0L)
-        )
-    } catch (e: Exception) {
-        flogServer("/metadata err: ${e.message}")
-        Triple("", "", 0L)
     }
-}
 
-suspend fun fetchBothUrls(videoId: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
+    suspend fun fetchBothUrls(videoId: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
         try {
             val token = getJwtToken() ?: return@withContext Pair(null, null)
             val url = "$SERVER_API_URL/media_urls?v=$videoId&token=$token"
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 5000
-            conn.readTimeout = 60000
-            conn.setRequestProperty("Authorization", "Bearer $token")
-            if (conn.responseCode !in 200..299) {
-                flogServer("/media_urls HTTP ${conn.responseCode}")
-                return@withContext Pair(null, null)
+            val client = MyApp.sharedHttpClient.newBuilder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val req = okhttp3.Request.Builder().url(url).get()
+                .header("Authorization", "Bearer $token").build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    flogServer("/media_urls HTTP ${resp.code}")
+                    return@withContext Pair(null, null)
+                }
+                resp.body?.string() ?: "{}"
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = org.json.JSONObject(body)
             val v = if (json.optBoolean("video_ok")) json.optString("video_url") else null
             val a = if (json.optBoolean("audio_ok")) json.optString("audio_url") else null

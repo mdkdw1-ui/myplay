@@ -683,21 +683,22 @@ if (currentChapters.isEmpty()) {
                 MyApp.instance.getSharedPreferences("server_auth", android.content.Context.MODE_PRIVATE)
                     .getString("jwt", null)
             } catch (_: Exception) { null } ?: return@launch
-            videoIds.take(5).forEach { vid ->
-                try {
-                    for (ep in listOf("media_audio_only")) {
+            val client = MyApp.sharedHttpClient.newBuilder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            kotlinx.coroutines.coroutineScope {
+                videoIds.take(5).forEach { vid ->
+                    launch {
                         try {
-                            val url = "${ServerConfig.get()}/$ep?v=$vid&token=$token"
-                            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                            conn.requestMethod = "HEAD"
-                            conn.connectTimeout = 5000
-                            conn.readTimeout = 15000
-                            conn.setRequestProperty("Authorization", "Bearer $token")
-                            conn.responseCode
-                            diag("prefetchRadio5: $ep $vid")
+                            val url = "${ServerConfig.get()}/media_audio_only?v=$vid&token=$token"
+                            val req = okhttp3.Request.Builder().url(url).head()
+                                .header("Authorization", "Bearer $token").build()
+                            client.newCall(req).execute().use { it.code }
+                            diag("prefetchRadio5: media_audio_only $vid")
                         } catch (_: Exception) {}
                     }
-                } catch (_: Exception) {}
+                }
             }
         }
     }
@@ -2472,10 +2473,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
             // ★★★ extract 완료 직후 prefetch (prefetchNext 하나로 통합)
             attachEqualizer()
             loadingNext = false
-            bgScope.launch {
-                delay(2000)  // 2초 후 (ExoPlayer 준비 완료 시점)
-                try { prefetchNext() } catch (_: Exception) {}
-            }
+            // prefetchNext는 Player.STATE_READY에서 즉시 실행
         }
     }
 
@@ -2541,6 +2539,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                         bufferingWatchJob?.cancel()
                         bufferingWatchJob = null
                         idleRepeatCount = 0
+                        try { prefetchNext() } catch (_: Exception) {}
 
                         // ★ pending resume 처리 (duration=0 회피)
                         if (pendingResumeVideoId == currentVideoId && pendingResumePos > 3000L) {
