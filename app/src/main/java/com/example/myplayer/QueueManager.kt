@@ -70,6 +70,12 @@ object QueueManager {
         save(ctx, emptyList())
     }
 
+    /** 리스트를 한 번에 교체하고 현재 곡을 지정한다 (대량 재생목록용, 저장 1회) */
+    fun replace(ctx: Context, list: List<HomeVideo>, currentId: String) {
+        save(ctx, list)
+        setCurrent(ctx, currentId)
+    }
+
     fun moveToTop(ctx: Context, videoId: String) {
         val list = get(ctx)
         val idx = list.indexOfFirst { it.videoId == videoId }
