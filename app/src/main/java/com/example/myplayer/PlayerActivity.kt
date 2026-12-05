@@ -1434,7 +1434,9 @@ private fun playNextRelated() {
                 audioUrl = audioUrl,
                 title = title,
                 channel = channel,
-                videoId = videoId
+                videoId = videoId,
+                startPosMs = startPosMs,
+                thumb = thumb
             )
             if (ok) {
                 saveHistory(videoId, title, channel, thumb, startPosMs)

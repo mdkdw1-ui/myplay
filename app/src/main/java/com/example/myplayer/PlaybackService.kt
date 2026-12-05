@@ -28,12 +28,7 @@ import kotlinx.coroutines.withContext
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectionPool(okhttp3.ConnectionPool(10, 5, java.util.concurrent.TimeUnit.MINUTES))
-        .retryOnConnectionFailure(true)
-        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    private val okHttpClient: OkHttpClient get() = MyApp.sharedHttpClient
 
 
     private var mediaSession: MediaSession? = null
@@ -81,8 +76,9 @@ private var resolvingNext = false
         ) {
             // ★ 블루투스 Next/Prev 신호로 인한 위치 이동 감지 ★
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                val oldId = oldPosition.mediaItem?.mediaId
                 val currentId = newPosition.mediaItem?.mediaId
-                if (currentId != null && currentId != newPosition.mediaItem?.mediaId) {
+                if (currentId != null && currentId != oldId) {
                     // 큐에 다음 곡이 없으면 다음 곡 로드
                     val player = exoPlayer ?: return
                     if (!player.hasNextMediaItem()) {
@@ -183,10 +179,10 @@ override fun onCreate() {
 
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                2_000,      // minBufferMs: 2초
-                60_000,     // maxBufferMs: 1분
-                50,        // bufferForPlaybackMs: 100ms
-                500       // bufferForPlaybackAfterRebufferMs: 1초
+                15_000,
+                50_000,
+                600,
+                1_500
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .setTargetBufferBytes(50 * 1024 * 1024)   // 200 → 50MB
@@ -195,19 +191,7 @@ override fun onCreate() {
         // ★ content:// (로컬 파일), http:// (스트리밍) 모두 지원하는 DataSource
         // ★ newpipe-local URL은 폰 IP로 재생 (WARP 프록시 우회)
         // ★ WARP 프록시 (서버 40001) 경유 - 이 앱만 WARP 통과
-        val httpDataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okHttpClient)
-            .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12) gzip")
-
-        val stableCacheKeyFactory = androidx.media3.datasource.cache.CacheKeyFactory { dataSpec ->
-            val uri = dataSpec.uri
-            val v = uri.getQueryParameter("v")
-            if (uri.path?.startsWith("/media") == true && !v.isNullOrBlank()) "${uri.path}?v=$v" else uri.toString()
-        }
-        val cacheDataSourceFactory = androidx.media3.datasource.cache.CacheDataSource.Factory()
-            .setCache(getOrCreateCache(applicationContext))
-            .setUpstreamDataSourceFactory(httpDataSourceFactory)
-            .setCacheKeyFactory(stableCacheKeyFactory)
-            .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val cacheDataSourceFactory = getOrCreateCacheDataSourceFactory(this)
         val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, cacheDataSourceFactory)
 
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
@@ -1182,6 +1166,32 @@ private fun nextTrack() {
                 }
             }
         }
+        @Volatile
+        private var sharedCacheDataSourceFactory: androidx.media3.datasource.cache.CacheDataSource.Factory? = null
+
+        fun getOrCreateCacheDataSourceFactory(context: Context): androidx.media3.datasource.cache.CacheDataSource.Factory {
+            return sharedCacheDataSourceFactory ?: synchronized(this) {
+                sharedCacheDataSourceFactory ?: run {
+                    val httpFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(MyApp.sharedHttpClient)
+                        .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12) gzip")
+                    val stableKeyFactory = androidx.media3.datasource.cache.CacheKeyFactory { dataSpec ->
+                        val uri = dataSpec.uri
+                        val v = uri.getQueryParameter("v")
+                        val h = uri.getQueryParameter("h")
+                        if (uri.path?.startsWith("/media") == true && !v.isNullOrBlank()) {
+                            if (!h.isNullOrBlank()) "${uri.path}?v=$v&h=$h" else "${uri.path}?v=$v"
+                        } else uri.toString()
+                    }
+                    androidx.media3.datasource.cache.CacheDataSource.Factory()
+                        .setCache(getOrCreateCache(context.applicationContext))
+                        .setUpstreamDataSourceFactory(httpFactory)
+                        .setCacheKeyFactory(stableKeyFactory)
+                        .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                        .also { sharedCacheDataSourceFactory = it }
+                }
+            }
+        }
+
         var exoPlayer: ExoPlayer? = null
             private set
         var nextTrackHandler: (() -> Unit)? = null
@@ -1196,18 +1206,27 @@ private fun nextTrack() {
             audioUrl: String,
             title: String,
             channel: String,
-            videoId: String
+            videoId: String,
+            startPosMs: Long = 0L,
+            thumb: String = ""
         ): Boolean {
             val player = exoPlayer ?: return false
             return try {
-                val dataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(instance?.okHttpClient ?: okhttp3.OkHttpClient())
-                    .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12) gzip")
+                val ctx = instance?.applicationContext ?: MyApp.instance
+                val cacheDsFactory = getOrCreateCacheDataSourceFactory(ctx)
+                val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(ctx, cacheDsFactory)
+                val metaBuilder = MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(channel)
+                if (thumb.isNotBlank()) metaBuilder.setArtworkUri(Uri.parse(thumb))
+                val metadata = metaBuilder.build()
 
                 val videoSource = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSourceFactory)
                     .createMediaSource(
                         MediaItem.Builder()
                             .setUri(videoUrl)
                             .setMediaId("${videoId}_video")
+                            .setMediaMetadata(metadata)
                             .build()
                     )
 
@@ -1216,6 +1235,7 @@ private fun nextTrack() {
                         MediaItem.Builder()
                             .setUri(audioUrl)
                             .setMediaId("${videoId}_audio")
+                            .setMediaMetadata(metadata)
                             .build()
                     )
 
@@ -1223,10 +1243,18 @@ private fun nextTrack() {
 
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     try {
-                        player.setMediaSource(mergedSource)
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                            .build()
+                        if (startPosMs > 0L) {
+                            player.setMediaSource(mergedSource, startPosMs)
+                        } else {
+                            player.setMediaSource(mergedSource)
+                        }
                         player.prepare()
                         player.playWhenReady = true
-                        Log.d("PlaybackService", "playMergedVideoAudio OK: $videoId")
+                        Log.d("PlaybackService", "playMergedVideoAudio OK: $videoId (start=${startPosMs}ms)")
                     } catch (e: Exception) {
                         Log.e("PlaybackService", "setMediaSource err", e)
                     }

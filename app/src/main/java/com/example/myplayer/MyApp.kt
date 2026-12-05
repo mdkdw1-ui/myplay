@@ -64,6 +64,14 @@ class MyApp : Application() {
     companion object {
         lateinit var instance: MyApp
             private set
+        val sharedHttpClient: okhttp3.OkHttpClient by lazy {
+            okhttp3.OkHttpClient.Builder()
+                .connectionPool(okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES))
+                .retryOnConnectionFailure(true)
+                .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+        }
         // ★ prefetch 전용 (Activity 생명주기 무관)
         val prefetchScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
