@@ -37,3 +37,9 @@ fix_api.py
 
 _backup_app_*/
 update_app*.sh
+
+# Extra secret guards (added by cleanup)
+client.conf
+*.p12.backup
+*.key
+*.pem
