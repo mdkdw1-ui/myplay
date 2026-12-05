@@ -374,46 +374,6 @@ object YouTubeSearch {
         SearchPage(page.videos, page.continuation)
     }
 
-    private fun post(urlStr: String, bodyStr: String): String? {
-        val fullUrl = "$urlStr?key=$API_KEY&prettyPrint=false"
-        // ★ IPv4 강제
-        val conn = try {
-            val parsedUrl = java.net.URL(fullUrl)
-            val host = parsedUrl.host
-            val port = if (parsedUrl.port > 0) parsedUrl.port
-                       else if (parsedUrl.protocol == "https") 443 else 80
-            val ipv4 = java.net.InetAddress.getAllByName(host)
-                .filterIsInstance<java.net.Inet4Address>()
-                .firstOrNull()
-            if (ipv4 != null) {
-                val newUrl = java.net.URL(parsedUrl.protocol, ipv4.hostAddress, port, parsedUrl.file)
-                val c = newUrl.openConnection() as HttpURLConnection
-                c.setRequestProperty("Host", host)
-                c
-            } else {
-                java.net.URL(fullUrl).openConnection() as HttpURLConnection
-            }
-        } catch (e: Exception) {
-            java.net.URL(fullUrl).openConnection() as HttpURLConnection
-        }
-            CookieUtil.apply(conn)
-        conn.requestMethod = "POST"
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty(
-            "User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
-        conn.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9")
-        conn.setRequestProperty("Origin", "https://www.youtube.com")
-        conn.doOutput = true
-        conn.connectTimeout = 15000
-        conn.readTimeout = 15000
-        conn.outputStream.use { it.write(bodyStr.toByteArray()) }
-        val code = conn.responseCode
-        if (code !in 200..299) return null
-        return conn.inputStream.bufferedReader().use(BufferedReader::readText)
-    }
-
     private fun collectVideos(node: Any?, out: MutableList<VideoItem>) {
         when (node) {
             is JSONObject -> {

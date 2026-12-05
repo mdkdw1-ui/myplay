@@ -23,7 +23,8 @@ class PlaylistActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_playlist)
 
-        playlistId = intent.getStringExtra("PLAYLIST_ID") ?: ""
+        // "VL…" 이중 접두·URL 형태로 들어와도 한 번에 정리한다
+        playlistId = YouTubePlaylist.normalizePlaylistId(intent.getStringExtra("PLAYLIST_ID") ?: "")
         startVideoId = intent.getStringExtra("VIDEO_ID") ?: ""
         val tvTitle = findViewById<TextView>(R.id.tvTitle)
         val tvStatus = findViewById<TextView>(R.id.tvStatus)
@@ -79,7 +80,12 @@ class PlaylistActivity : AppCompatActivity() {
             }
             progress.visibility = View.GONE
             tvTitle.text = page.title.ifBlank { "재생목록" }
-            tvStatus.text = "${page.videos.size}개"
+            // 0개일 때는 이유를 보여 준다 (네트워크/볼 수 없는 재생목록 등)
+            tvStatus.text = when {
+                page.videos.isNotEmpty() -> "${page.videos.size}개"
+                !page.error.isNullOrBlank() -> page.error
+                else -> "표시할 영상이 없습니다"
+            }
             nextContinuation = page.continuation
             currentList.clear()
             currentList.addAll(page.videos)
