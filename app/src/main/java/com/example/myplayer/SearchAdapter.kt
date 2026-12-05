@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import kotlinx.coroutines.GlobalScope
@@ -66,7 +67,10 @@ class SearchAdapter(
         val item = items[position]
         holder.title.text = item.title
         holder.channel.text = item.channel
-        holder.duration.text = item.duration
+        // 재생목록은 썸네일 우측 하단 배지에 "재생목록 · N개"로 표시
+        holder.duration.text = if (item.isPlaylist) {
+            item.duration.ifBlank { "재생목록" }
+        } else item.duration
 
         val metaParts = mutableListOf<String>()
         if (item.viewCount.isNotBlank()) metaParts.add(item.viewCount)
@@ -90,12 +94,17 @@ class SearchAdapter(
 
         holder.itemView.setOnClickListener {
             if (selectMode) {
-                if (item.videoId in selected) selected.remove(item.videoId)
-                else selected.add(item.videoId)
-                notifyItemChanged(position)
-                if (selected.isEmpty()) {
-                    selectMode = false
-                    notifyDataSetChanged()
+                if (item.isPlaylist) {
+                    Toast.makeText(holder.itemView.context,
+                        "재생목록은 선택 저장에서 제외됩니다", Toast.LENGTH_SHORT).show()
+                } else {
+                    if (item.videoId in selected) selected.remove(item.videoId)
+                    else selected.add(item.videoId)
+                    notifyItemChanged(position)
+                    if (selected.isEmpty()) {
+                        selectMode = false
+                        notifyDataSetChanged()
+                    }
                 }
             } else {
                 onClick(item)
@@ -104,7 +113,10 @@ class SearchAdapter(
 
         // 롱프레스 → 선택 모드
         holder.itemView.setOnLongClickListener {
-            if (!selectMode) {
+            if (item.isPlaylist) {
+                Toast.makeText(holder.itemView.context,
+                    "재생목록은 선택 저장에서 제외됩니다", Toast.LENGTH_SHORT).show()
+            } else if (!selectMode) {
                 selectMode = true
                 selected.add(item.videoId)
                 notifyDataSetChanged()
@@ -114,7 +126,7 @@ class SearchAdapter(
                     .setTitle("다중 선택")
                     .setMessage("영상들을 탭해서 선택하세요.\n완료를 누르면 저장합니다.")
                     .setPositiveButton("완료 (${selected.size})") { _, _ ->
-                        val list = items.filter { it.videoId in selected }
+                        val list = items.filter { it.videoId in selected && !it.isPlaylist }
                         onMultiSave?.invoke(list)
                         selectMode = false
                         selected.clear()
