@@ -17,12 +17,14 @@ class PlaylistActivity : AppCompatActivity() {
     private var nextContinuation: String? = null
     private var loadingMore = false
     private var playlistId: String = ""
+    private var startVideoId: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_playlist)
 
         playlistId = intent.getStringExtra("PLAYLIST_ID") ?: ""
+        startVideoId = intent.getStringExtra("VIDEO_ID") ?: ""
         val tvTitle = findViewById<TextView>(R.id.tvTitle)
         val tvStatus = findViewById<TextView>(R.id.tvStatus)
         val progress = findViewById<ProgressBar>(R.id.progress)
@@ -69,7 +71,12 @@ class PlaylistActivity : AppCompatActivity() {
         tvStatus.text = "재생목록 불러오는 중..."
 
         lifecycleScope.launch {
-            val page = YouTubePlaylist.fetch(playlistId)
+            // RD…믹스 재생목록은 시작 영상이 있어야 목록을 가져올 수 있음
+            val page = if (playlistId.startsWith("RD") && startVideoId.isNotBlank()) {
+                YouTubePlaylist.fetchMix(startVideoId, playlistId)
+            } else {
+                YouTubePlaylist.fetch(playlistId)
+            }
             progress.visibility = View.GONE
             tvTitle.text = page.title.ifBlank { "재생목록" }
             tvStatus.text = "${page.videos.size}개"

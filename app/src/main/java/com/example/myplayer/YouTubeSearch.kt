@@ -16,7 +16,13 @@ data class VideoItem(
     val thumbnail: String,
     val duration: String = "",
     val viewCount: String = "",
-    val uploadDate: String = ""
+    val uploadDate: String = "",
+    /** true면 검색 결과의 재생목록(커뮤니티 재생목록) 항목 */
+    val isPlaylist: Boolean = false,
+    /** 재생목록 항목일 때의 재생목록 ID (PL…, OLAK…, RD… 등) */
+    val playlistId: String = "",
+    /** 믹스 재생목록(RD…)을 불러올 때 필요한 시작 영상 ID */
+    val playlistStartVideoId: String = ""
 )
 
 data class SearchPage(
@@ -28,8 +34,16 @@ data class SearchPage(
 data class SearchFilter(
     val sort: SortBy = SortBy.RELEVANCE,
     val uploadDate: UploadDate = UploadDate.ALL,
-    val duration: Duration = Duration.ALL
+    val duration: Duration = Duration.ALL,
+    val type: Type = Type.ALL
 ) {
+    /** 결과 유형: 전체(영상+재생목록) / 동영상 / 재생목록 */
+    enum class Type(val label: String, val params: String) {
+        ALL("전체", ""),
+        VIDEO("동영상", "EgIQAQ%3D%3D"),
+        PLAYLIST("재생목록", "EgIQAw%3D%3D")
+    }
+
     enum class SortBy(val label: String, val params: String) {
         RELEVANCE("관련성", "EgIQAQ%3D%3D"),
         UPLOAD_DATE("업로드 날짜", "CAI%3D"),
@@ -63,9 +77,10 @@ object YouTubeSearch {
     suspend fun search(query: String): List<VideoItem> = withContext(Dispatchers.IO) {
         val fromInvidious = YouTubeApiHelper.searchVideos(query)
         if (fromInvidious.isNotEmpty()) return@withContext fromInvidious
-        // 폴백: 기존 NewPipe 구현
+        // 폴백: 기존 NewPipe 구현 (이 경로는 영상만 필요로 하므로 동영상 유형으로 고정)
         try {
-            searchPage(query).videos
+            searchPage(query, SearchFilter(type = SearchFilter.Type.VIDEO)).videos
+                .filter { !it.isPlaylist }
         } catch (e: Exception) {
             emptyList()
         }
@@ -101,7 +116,10 @@ object YouTubeSearch {
                 } else {
                     put("query", query)
                     if (filter != null) {
-                        put("params", java.net.URLDecoder.decode(buildFilterParams(filter), "UTF-8"))
+                        // 전체+전체+전체+전체 조합이면 params를 보내지 않아
+                        // YouTube가 영상과 재생목록을 함께 내려주도록 한다.
+                        val params = java.net.URLDecoder.decode(buildFilterParams(filter), "UTF-8")
+                        if (params.isNotBlank()) put("params", params)
                     }
                 }
             }
@@ -160,10 +178,68 @@ object YouTubeSearch {
                         out.add(VideoItem(vid, title, channel, thumb, dur, views, upload))
                     }
                 }
+                node.optJSONObject("playlistRenderer")?.let { p ->
+                    val pid = p.optString("playlistId", "")
+                    if (pid.isNotBlank() && out.none { it.playlistId == pid }) {
+                        val title = extractText(p.optJSONObject("title"))
+                        val channel = extractText(p.optJSONObject("shortBylineText"))
+                            .ifBlank { extractText(p.optJSONObject("longBylineText")) }
+                        val thumb = p.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                            ?.let { it.optJSONObject(it.length() - 1)?.optString("url", "") }
+                            ?.takeIf { it.isNotBlank() } ?: ""
+                        val countText = extractText(p.optJSONObject("videoCountShortText"))
+                            .ifBlank { p.optString("videoCount", "") }
+                        out.add(VideoItem(
+                            videoId = pid,
+                            title = title,
+                            channel = channel,
+                            thumbnail = thumb,
+                            duration = playlistBadge(countText),
+                            isPlaylist = true,
+                            playlistId = pid,
+                            playlistStartVideoId = if (pid.startsWith("RD")) findWatchVideoId(p, pid) else ""
+                        ))
+                    }
+                }
                 node.optJSONObject("lockupViewModel")?.let { lv ->
                     val vid = lv.optString("contentId", "")
-                    if (vid.length == 11 && out.none { it.videoId == vid }) {
-                        val meta = lv.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
+                    val contentType = lv.optString("contentType", "")
+                    val meta = lv.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
+                    val isPlaylistLockup = contentType.contains("PLAYLIST") ||
+                        (vid.isNotBlank() && looksLikePlaylistId(vid))
+                    if (isPlaylistLockup) {
+                        if (vid.isNotBlank() && out.none { it.playlistId == vid }) {
+                            val title = meta?.optJSONObject("title")?.optString("content", "") ?: ""
+                            val channel = meta?.optJSONObject("metadata")
+                                ?.optJSONObject("contentMetadataViewModel")
+                                ?.optJSONArray("metadataRows")?.optJSONObject(0)
+                                ?.optJSONArray("metadataParts")?.optJSONObject(0)
+                                ?.optJSONObject("text")?.optString("content", "") ?: ""
+                            val thumbView = lv.optJSONObject("contentImage")
+                                ?.optJSONObject("collectionThumbnailViewModel")
+                                ?.optJSONObject("primaryThumbnail")
+                                ?.optJSONObject("thumbnailViewModel")
+                            val thumb = thumbView?.optJSONObject("image")?.optJSONArray("sources")
+                                ?.let { it.optJSONObject(it.length() - 1)?.optString("url", "") }
+                                ?.takeIf { it.isNotBlank() } ?: ""
+                            // 썸네일 배지("동영상 27개")에서 곡/영상 개수 추출
+                            val badgeText = thumbView?.optJSONArray("overlays")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("thumbnailOverlayBadgeViewModel")
+                                ?.optJSONArray("thumbnailBadges")?.optJSONObject(0)
+                                ?.optJSONObject("thumbnailBadgeViewModel")?.optString("text", "") ?: ""
+                            out.add(VideoItem(
+                                videoId = vid,
+                                title = title,
+                                channel = channel,
+                                thumbnail = thumb,
+                                duration = playlistBadge(badgeText),
+                                isPlaylist = true,
+                                playlistId = vid,
+                                playlistStartVideoId = if (vid.startsWith("RD")) findWatchVideoId(lv, vid) else ""
+                            ))
+                        }
+                    } else if (vid.length == 11 && out.none { it.videoId == vid }) {
                         val title = meta?.optJSONObject("title")?.optString("content", "") ?: ""
                         val channel = meta?.optJSONObject("metadata")
                             ?.optJSONObject("contentMetadataViewModel")
@@ -181,6 +257,41 @@ object YouTubeSearch {
             }
             is JSONArray -> for (i in 0 until node.length()) extractVideosFromSearch(node.opt(i), out)
         }
+    }
+
+    /** 재생목록 ID 형태인지 (11자리 영상 ID가 아니면서 PL·OLAK·RD·UU 등으로 시작) */
+    private fun looksLikePlaylistId(id: String): Boolean =
+        id.length != 11 && listOf("PL", "OLAK", "RD", "UU", "VL", "FL", "LL", "TL")
+            .any { id.startsWith(it) }
+
+    /** 재생목록 항목 안의 watchEndpoint에서 시작 영상 ID 찾기 (믹스 재생목록용) */
+    private fun findWatchVideoId(node: Any?, playlistId: String): String {
+        when (node) {
+            is JSONObject -> {
+                val videoId = node.optString("videoId", "")
+                val pid = node.optString("playlistId", "")
+                if (pid == playlistId && videoId.length == 11) return videoId
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val r = findWatchVideoId(node.opt(keys.next()), playlistId)
+                    if (r.isNotBlank()) return r
+                }
+            }
+            is JSONArray -> for (i in 0 until node.length()) {
+                val r = findWatchVideoId(node.opt(i), playlistId)
+                if (r.isNotBlank()) return r
+            }
+        }
+        return ""
+    }
+
+    /**
+     * 재생목록 항목의 썸네일 배지 문구.
+     * "동영상 27개" / "27" / "42 videos" 같은 문자열에서 숫자만 뽑아 "재생목록 · 27개"로 만든다.
+     */
+    private fun playlistBadge(countText: String): String {
+        val count = Regex("(\\d+)").find(countText)?.groupValues?.get(1)?.toIntOrNull()
+        return if (count != null && count > 0) "재생목록 · ${count}개" else "재생목록"
     }
 
     /** continuation 추출 */
@@ -216,8 +327,16 @@ object YouTubeSearch {
         val dateKey = f.uploadDate.name
         val durKey = f.duration.name
 
-        // 자주 쓰는 조합 매핑
+        // 재생목록만 보기
+        if (f.type == SearchFilter.Type.PLAYLIST) return SearchFilter.Type.PLAYLIST.params
+
         val combo = "$sortKey|$dateKey|$durKey"
+
+        // 유형/정렬/업로드 날짜/길이 모두 '전체'면 params 없이 보내
+        // 영상과 재생목록이 함께 내려오게 한다.
+        if (f.type == SearchFilter.Type.ALL && combo == "RELEVANCE|ALL|ALL") return ""
+
+        // 자주 쓰는 조합 매핑
         return when (combo) {
             // 정렬만
             "RELEVANCE|ALL|ALL" -> "EgIQAQ%3D%3D"

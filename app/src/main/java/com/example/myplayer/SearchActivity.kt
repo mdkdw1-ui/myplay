@@ -30,6 +30,7 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var etQuery: EditText
     private lateinit var rvSuggest: RecyclerView
     private lateinit var scrollFilters: View
+    private lateinit var chipType: TextView
     private lateinit var chipSort: TextView
     private lateinit var chipDate: TextView
     private lateinit var chipDuration: TextView
@@ -51,6 +52,7 @@ class SearchActivity : AppCompatActivity() {
         etQuery = findViewById(R.id.etQuery)
         rvSuggest = findViewById(R.id.rvSuggest)
         scrollFilters = findViewById(R.id.scrollFilters)
+        chipType = findViewById(R.id.chipType)
         chipSort = findViewById(R.id.chipSort)
         chipDate = findViewById(R.id.chipDate)
         chipDuration = findViewById(R.id.chipDuration)
@@ -61,7 +63,15 @@ class SearchActivity : AppCompatActivity() {
                 PlaylistPickerHelper.showSaveDialog(this, lifecycleScope, videos)
             },
             onClick = { item ->
-                PlayModeChooser.show(this, item)
+                if (item.isPlaylist && item.playlistId.isNotBlank()) {
+                    // 검색 결과의 커뮤니티 재생목록 → 재생목록 화면으로 이동
+                    startActivity(Intent(this, PlaylistActivity::class.java).apply {
+                        putExtra("PLAYLIST_ID", item.playlistId)
+                        putExtra("VIDEO_ID", item.playlistStartVideoId)
+                    })
+                } else {
+                    PlayModeChooser.show(this, item)
+                }
             }
         )
         recycler.layoutManager = androidx.recyclerview.widget.GridLayoutManager(this, 2)
@@ -137,6 +147,7 @@ class SearchActivity : AppCompatActivity() {
         }
 
         // ★ 필터 칩
+        chipType.setOnClickListener { showTypeDialog() }
         chipSort.setOnClickListener { showSortDialog() }
         chipDate.setOnClickListener { showDateDialog() }
         chipDuration.setOnClickListener { showDurationDialog() }
@@ -152,11 +163,26 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun updateChips() {
+        chipType.text = if (filter.type == SearchFilter.Type.ALL) "유형 ▾"
+                        else "${filter.type.label} ▾"
         chipSort.text = "${filter.sort.label} ▾"
         chipDate.text = if (filter.uploadDate == SearchFilter.UploadDate.ALL) "업로드 날짜 ▾"
                         else "${filter.uploadDate.label} ▾"
         chipDuration.text = if (filter.duration == SearchFilter.Duration.ALL) "길이 ▾"
                             else "${filter.duration.label} ▾"
+    }
+
+    private fun showTypeDialog() {
+        val types = SearchFilter.Type.values()
+        val items = types.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("유형")
+            .setItems(items) { _, i ->
+                filter = filter.copy(type = types[i])
+                updateChips()
+                if (lastQuery.isNotEmpty()) performSearch(lastQuery)
+            }
+            .show()
     }
 
     private fun showSortDialog() {
