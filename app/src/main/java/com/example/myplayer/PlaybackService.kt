@@ -119,41 +119,12 @@ private var resolvingNext = false
     }
 
     
-    // ★★★ 블루투스/테슬라 Next/Prev 신호 직접 수신 ★★★
+    // ★ 차량 AVRCP 미디어 버튼은 MediaSessionService.super 가 세션으로 넘긴다.
+    //   여기서 따로 처리하면 같은 버튼이 두 번 처리되므로 로그만 남긴다.
     override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
         try {
-            val keyCode = intent?.getIntExtra("android.intent.extra.KEY_EVENT", -1) ?: -1
-            // KEYCODE_MEDIA_NEXT (87), KEYCODE_MEDIA_PREVIOUS (88)
-            when (keyCode) {
-                87 -> {
-                    Log.d("PlaybackService", "onStartCommand: KEYCODE_MEDIA_NEXT")
-                    val player = exoPlayer
-                    if (player != null && player.hasNextMediaItem()) {
-                        player.seekToNextMediaItem()
-                    } else {
-                        // 큐 끝 → 서비스에서 다음 곡 로드
-                        serviceScope.launch {
-                            val next = resolveNext()
-                            if (next != null) playNext(next)
-                        }
-                    }
-                }
-                88 -> {
-                    Log.d("PlaybackService", "onStartCommand: KEYCODE_MEDIA_PREVIOUS")
-                    val player = exoPlayer
-                    if (player != null && player.hasPreviousMediaItem()) {
-                        player.seekToPreviousMediaItem()
-                    } else {
-                        player?.seekTo(0)
-                    }
-                }
-                else -> {
-                    Log.d("PlaybackService", "onStartCommand: keyCode=$keyCode (기타)")
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("PlaybackService", "onStartCommand err: ${e.message}")
-        }
+            Log.d("PlaybackService", "onStartCommand action=${intent?.action}")
+        } catch (_: Exception) {}
         return super.onStartCommand(intent, flags, startId)
     }
 
@@ -205,107 +176,7 @@ override fun onCreate() {
         player.addListener(endListener)
         exoPlayer = player
 
-        val sessionActivity = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, PlayerActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        mediaSession = MediaSession.Builder(this, player)
-            .setSessionActivity(sessionActivity)
-            .setCallback(object : MediaSession.Callback {
-                override fun onMediaButtonEvent(
-                    mediaSession: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    intent: Intent
-                ): Boolean {
-                    Log.d("PlaybackService", "CAR_DIAG onMediaButtonEvent action=${intent.action}")
-                    if (intent.action == Intent.ACTION_MEDIA_BUTTON) {
-                        val key = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
-                        Log.d("PlaybackService", "CAR_DIAG key=${key?.keyCode}")
-                        if (key == null) {
-                            return super.onMediaButtonEvent(mediaSession, controller, intent)
-                        }
-                        if (key.action != KeyEvent.ACTION_DOWN) {
-                            return true
-                        }
-                        when (key?.keyCode) {
-                            KeyEvent.KEYCODE_MEDIA_NEXT,
-                            KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> {
-                            Log.d("PlaybackService", "CAR_DIAG KEYCODE_MEDIA_NEXT -> nextTrack()")
-                            nextTrack()
-                            return true
-                            }
-                            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                            KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> {
-                            Log.d("PlaybackService", "CAR_DIAG KEYCODE_MEDIA_PREVIOUS -> previousTrack()")
-                            previousTrack()
-                            return true
-                            }
-                            KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                                seekBy(-10000L)
-                                return true
-                            }
-                            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                                seekBy(10000L)
-                                return true
-                            }
-                        }
-                    }
-                    return super.onMediaButtonEvent(mediaSession, controller, intent)
-                }
-
-                override fun onPlayerCommandRequest(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    playerCommand: Int
-                ): Int {
-                    Log.d("PlaybackService", "CAR_DIAG playerCommand=$playerCommand")
-
-                    when (playerCommand) {
-                        Player.COMMAND_SEEK_TO_NEXT,
-                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
-                            Log.d("PlaybackService", "CAR_DIAG next command")
-                            nextTrack()
-                            return SessionResult.RESULT_INFO_SKIPPED
-                        }
-
-                        Player.COMMAND_SEEK_TO_PREVIOUS,
-                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
-                            Log.d("PlaybackService", "CAR_DIAG previous command")
-                            previousTrack()
-                            return SessionResult.RESULT_INFO_SKIPPED
-                        }
-
-                        Player.COMMAND_SEEK_FORWARD -> {
-                            Log.d("PlaybackService", "CAR_DIAG seek forward")
-                            seekBy(10000L)
-                            return SessionResult.RESULT_INFO_SKIPPED
-                        }
-
-                        Player.COMMAND_SEEK_BACK -> {
-                            Log.d("PlaybackService", "CAR_DIAG seek back")
-                            seekBy(-10000L)
-                            return SessionResult.RESULT_INFO_SKIPPED
-                        }
-                    }
-
-                    return super.onPlayerCommandRequest(
-                        session,
-                        controller,
-                        playerCommand
-                    )
-                }
-
-                override fun onPostConnect(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo
-                ) {
-                    // 연결 시 자동 재생 방지
-                }
-
-            })
-            .build()
+        mediaSession = createMediaSession(player)
 
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -326,6 +197,148 @@ override fun onCreate() {
             }
         } catch (e: Exception) {
             Log.e("PlaybackService", "startForeground err", e)
+        }
+    }
+
+    /**
+     * 차량(테슬라·벤츠) 블루투스 헤드유닛의 다음/이전 버튼용 MediaSession.
+     *
+     * 이 앱은 곡마다 스트림 URL 을 새로 뽑기 때문에 ExoPlayer 큐를 항상 한 곡만 유지한다.
+     * 그래서 ExoPlayer 는 hasNextMediaItem()/hasPreviousMediaItem() 이 false 이고,
+     * media3 는 PlaybackStateCompat 에 ACTION_SKIP_TO_NEXT/PREVIOUS 를 넣지 않는다.
+     * 차량은 그 actions 로 다음/이전 버튼을 켜고 끄고, 실제로 보낸 명령도 세션이
+     * '사용 가능한 명령'으로 인정해야 콜백까지 오는데, skip 명령이 빠져 있어서
+     * 차량 버튼이 그대로 무시됐다.
+     *
+     * → 세션에 넘기는 Player 에서만 skip 명령을 '사용 가능'으로 광고한다.
+     *   실제 동작은 기존처럼 onPlayerCommandRequest → nextTrack()/previousTrack() 이 맡는다.
+     *   ExoPlayer 자체(재생·큐)는 그대로라 재생 동작에는 영향이 없다.
+     */
+    private class CarMediaSessionPlayer(player: Player) : androidx.media3.common.ForwardingPlayer(player) {
+        private var cachedBase: Player.Commands? = null
+        private var cachedCommands: Player.Commands? = null
+
+        override fun getAvailableCommands(): Player.Commands {
+            val base = super.getAvailableCommands()
+            val cached = cachedCommands
+            if (cached != null && base === cachedBase) return cached
+            cachedBase = base
+            val merged = Player.Commands.Builder()
+                .addAll(base)
+                .add(Player.COMMAND_SEEK_TO_NEXT)
+                .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .build()
+            cachedCommands = merged
+            return merged
+        }
+
+        override fun isCommandAvailable(command: Int): Boolean =
+            getAvailableCommands().contains(command)
+    }
+
+    private fun createMediaSession(player: ExoPlayer): MediaSession {
+        val sessionActivity = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, PlayerActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return MediaSession.Builder(this, CarMediaSessionPlayer(player))
+            .setSessionActivity(sessionActivity)
+            .setCallback(sessionCallback)
+            .build()
+    }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onMediaButtonEvent(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            intent: Intent
+        ): Boolean {
+            Log.d("PlaybackService", "CAR_DIAG onMediaButtonEvent action=${intent.action}")
+            if (intent.action == Intent.ACTION_MEDIA_BUTTON) {
+                val key = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                Log.d("PlaybackService", "CAR_DIAG key=${key?.keyCode}")
+                if (key == null) {
+                    return super.onMediaButtonEvent(mediaSession, controller, intent)
+                }
+                if (key.action != KeyEvent.ACTION_DOWN) {
+                    return true
+                }
+                when (key?.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT,
+                    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> {
+                    Log.d("PlaybackService", "CAR_DIAG KEYCODE_MEDIA_NEXT -> nextTrack()")
+                    nextTrack()
+                    return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                    KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> {
+                    Log.d("PlaybackService", "CAR_DIAG KEYCODE_MEDIA_PREVIOUS -> previousTrack()")
+                    previousTrack()
+                    return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                        seekBy(-10000L)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        seekBy(10000L)
+                        return true
+                    }
+                }
+            }
+            return super.onMediaButtonEvent(mediaSession, controller, intent)
+        }
+
+        override fun onPlayerCommandRequest(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            playerCommand: Int
+        ): Int {
+            Log.d("PlaybackService", "CAR_DIAG playerCommand=$playerCommand")
+
+            when (playerCommand) {
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
+                    Log.d("PlaybackService", "CAR_DIAG next command")
+                    nextTrack()
+                    return SessionResult.RESULT_INFO_SKIPPED
+                }
+
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
+                    Log.d("PlaybackService", "CAR_DIAG previous command")
+                    previousTrack()
+                    return SessionResult.RESULT_INFO_SKIPPED
+                }
+
+                Player.COMMAND_SEEK_FORWARD -> {
+                    Log.d("PlaybackService", "CAR_DIAG seek forward")
+                    seekBy(10000L)
+                    return SessionResult.RESULT_INFO_SKIPPED
+                }
+
+                Player.COMMAND_SEEK_BACK -> {
+                    Log.d("PlaybackService", "CAR_DIAG seek back")
+                    seekBy(-10000L)
+                    return SessionResult.RESULT_INFO_SKIPPED
+                }
+            }
+
+            return super.onPlayerCommandRequest(
+                session,
+                controller,
+                playerCommand
+            )
+        }
+
+        override fun onPostConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ) {
+            // 연결 시 자동 재생 방지
         }
     }
 
@@ -623,8 +636,26 @@ private fun nextTrack() {
                     player.currentMediaItem?.mediaId
                 }
 
-                var prevId: String? = null
+                // 1) 큐에서 바로 이전 곡 (가장 정확)
+                val queue = QueueManager.get(this@PlaybackService)
+                val curIdx = queue.indexOfFirst { it.videoId == currentId }
+                if (curIdx > 0) {
+                    val prev = queue[curIdx - 1]
+                    Log.d("PlaybackService", "CAR_DIAG prev queue: ${prev.videoId} (idx=${curIdx - 1})")
+                    QueueManager.setCurrent(this@PlaybackService, prev.videoId)
+                    playNext(
+                        VideoItem(prev.videoId, prev.title, prev.channel, prev.thumbnail)
+                    )
+                    return@launch
+                }
+                if (curIdx == 0) {
+                    // 큐 첫 곡이면 처음으로
+                    withContext(Dispatchers.Main) { player.seekTo(0L) }
+                    return@launch
+                }
 
+                // 2) 큐에 없으면 재생 이력
+                var prevId: String? = null
                 while (playbackHistory.isNotEmpty()) {
                     val candidate = playbackHistory.removeLast()
                     if (candidate != currentId) {
@@ -645,7 +676,6 @@ private fun nextTrack() {
                     return@launch
                 }
 
-                val queue = QueueManager.get(this@PlaybackService)
                 val prev = queue.firstOrNull { it.videoId == prevId }
 
                 playNext(
@@ -1015,6 +1045,12 @@ private fun nextTrack() {
         }
     }
 
+    /** 알림·차량 등 서비스 밖에서 다음 곡을 요청할 때 */
+    fun skipNext() = nextTrack()
+
+    /** 알림·차량 등 서비스 밖에서 이전 곡을 요청할 때 */
+    fun skipPrevious() = previousTrack()
+
     fun refreshNotification() {
         try {
             // ★ service_stopped면 알림 재생성 금지
@@ -1074,25 +1110,12 @@ private fun nextTrack() {
     override fun onGetSession(
         controllerInfo: MediaSession.ControllerInfo
     ): MediaSession? {
-        // ★★★ [수정] mediaSession이 null이면 재생성 ★★★
+        // ★★★ [수정] mediaSession이 null이면 재생성 (차량 버튼 처리 콜백 포함) ★★★
         if (mediaSession == null) {
             try {
                 val player = exoPlayer
                 if (player != null) {
-                    mediaSession = MediaSession.Builder(this, player)
-                        .setSessionActivity(PendingIntent.getActivity(
-                            this, 0,
-                            Intent(this, PlayerActivity::class.java),
-                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                        ))
-                        .setCallback(object : MediaSession.Callback {
-
-                            override fun onPostConnect(
-                                session: MediaSession,
-                                controller: MediaSession.ControllerInfo
-                            ) {}
-                        })
-                        .build()
+                    mediaSession = createMediaSession(player)
                 }
             } catch (e: Exception) {
                 android.util.Log.e("PlaybackService", "onGetSession 재생성 err: ${e.message}")
@@ -1391,7 +1414,9 @@ class NotificationActionReceiver : android.content.BroadcastReceiver() {
         val player = PlaybackService.exoPlayer ?: return
         when (intent.action) {
             "ACTION_PREV" -> {
-                if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+                val svc = PlaybackService.instance
+                if (svc != null) svc.skipPrevious()
+                else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
                 else player.seekTo(0)
             }
             "ACTION_PLAY_PAUSE" -> {
@@ -1403,7 +1428,7 @@ class NotificationActionReceiver : android.content.BroadcastReceiver() {
                 }
             }
             "ACTION_NEXT" -> {
-                if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+                PlaybackService.instance?.skipNext()
             }
         }
     }
