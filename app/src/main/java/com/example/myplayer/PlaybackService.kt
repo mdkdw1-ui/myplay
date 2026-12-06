@@ -248,6 +248,15 @@ override fun onCreate() {
             .setSessionActivity(sessionActivity)
             .setCallback(sessionCallback)
             .build()
+            .also { session ->
+                try {
+                    carLog(
+                        "CAR_DIAG session ready skipNext=" +
+                            session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT) +
+                            " skipPrev=" + session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    )
+                } catch (_: Exception) {}
+            }
     }
 
     private val sessionCallback = object : MediaSession.Callback {
@@ -256,10 +265,10 @@ override fun onCreate() {
             controller: MediaSession.ControllerInfo,
             intent: Intent
         ): Boolean {
-            Log.d("PlaybackService", "CAR_DIAG onMediaButtonEvent action=${intent.action}")
+            carLog("CAR_DIAG onMediaButtonEvent action=${intent.action}")
             if (intent.action == Intent.ACTION_MEDIA_BUTTON) {
                 val key = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
-                Log.d("PlaybackService", "CAR_DIAG key=${key?.keyCode}")
+                carLog("CAR_DIAG key=${key?.keyCode}")
                 if (key == null) {
                     return super.onMediaButtonEvent(mediaSession, controller, intent)
                 }
@@ -269,13 +278,13 @@ override fun onCreate() {
                 when (key?.keyCode) {
                     KeyEvent.KEYCODE_MEDIA_NEXT,
                     KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> {
-                    Log.d("PlaybackService", "CAR_DIAG KEYCODE_MEDIA_NEXT -> nextTrack()")
+                    carLog("CAR_DIAG KEYCODE_MEDIA_NEXT -> nextTrack()")
                     nextTrack()
                     return true
                     }
                     KeyEvent.KEYCODE_MEDIA_PREVIOUS,
                     KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> {
-                    Log.d("PlaybackService", "CAR_DIAG KEYCODE_MEDIA_PREVIOUS -> previousTrack()")
+                    carLog("CAR_DIAG KEYCODE_MEDIA_PREVIOUS -> previousTrack()")
                     previousTrack()
                     return true
                     }
@@ -297,31 +306,31 @@ override fun onCreate() {
             controller: MediaSession.ControllerInfo,
             playerCommand: Int
         ): Int {
-            Log.d("PlaybackService", "CAR_DIAG playerCommand=$playerCommand")
+            carLog("CAR_DIAG playerCommand=$playerCommand")
 
             when (playerCommand) {
                 Player.COMMAND_SEEK_TO_NEXT,
                 Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
-                    Log.d("PlaybackService", "CAR_DIAG next command")
+                    carLog("CAR_DIAG next command")
                     nextTrack()
                     return SessionResult.RESULT_INFO_SKIPPED
                 }
 
                 Player.COMMAND_SEEK_TO_PREVIOUS,
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
-                    Log.d("PlaybackService", "CAR_DIAG previous command")
+                    carLog("CAR_DIAG previous command")
                     previousTrack()
                     return SessionResult.RESULT_INFO_SKIPPED
                 }
 
                 Player.COMMAND_SEEK_FORWARD -> {
-                    Log.d("PlaybackService", "CAR_DIAG seek forward")
+                    carLog("CAR_DIAG seek forward")
                     seekBy(10000L)
                     return SessionResult.RESULT_INFO_SKIPPED
                 }
 
                 Player.COMMAND_SEEK_BACK -> {
-                    Log.d("PlaybackService", "CAR_DIAG seek back")
+                    carLog("CAR_DIAG seek back")
                     seekBy(-10000L)
                     return SessionResult.RESULT_INFO_SKIPPED
                 }
@@ -539,6 +548,7 @@ private fun nextTrack() {
                     }
                     if (nextStart > 0) {
                         Log.d("PlaybackService", "nextTrack: 챕터 이동 → ${nextStart/1000}초 ($nextTitle)")
+                        carLog("CAR_DIAG nextTrack chapter → ${nextStart/1000}s ($nextTitle)")
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             p.seekTo(nextStart)
                             try {
@@ -566,10 +576,10 @@ private fun nextTrack() {
             Log.e("PlaybackService", "nextTrack chapter err: ${e.message}")
         }
 
-        Log.d("PlaybackService", "CAR_DIAG nextTrack entered")
+        carLog("CAR_DIAG nextTrack entered")
         serviceScope.launch {
             val next = resolveNext()
-            Log.d("PlaybackService", "CAR_DIAG resolved=${next?.videoId}")
+            carLog("CAR_DIAG resolved=${next?.videoId}")
             if (next != null) {
                 playNext(next)
             } else {
@@ -600,6 +610,7 @@ private fun nextTrack() {
                     }
                     if (prevStart >= 0) {
                         Log.d("PlaybackService", "previousTrack: 챕터 이동 → ${prevStart/1000}초 ($prevTitle)")
+                        carLog("CAR_DIAG previousTrack chapter → ${prevStart/1000}s ($prevTitle)")
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             p.seekTo(prevStart)
                             try {
@@ -628,7 +639,7 @@ private fun nextTrack() {
         }
 
         val player = exoPlayer ?: return
-        Log.d("PlaybackService", "CAR_DIAG previousTrack entered")
+        carLog("CAR_DIAG previousTrack entered")
 
         serviceScope.launch {
             try {
@@ -641,7 +652,7 @@ private fun nextTrack() {
                 val curIdx = queue.indexOfFirst { it.videoId == currentId }
                 if (curIdx > 0) {
                     val prev = queue[curIdx - 1]
-                    Log.d("PlaybackService", "CAR_DIAG prev queue: ${prev.videoId} (idx=${curIdx - 1})")
+                    carLog("CAR_DIAG prev queue: ${prev.videoId} (idx=${curIdx - 1})")
                     QueueManager.setCurrent(this@PlaybackService, prev.videoId)
                     playNext(
                         VideoItem(prev.videoId, prev.title, prev.channel, prev.thumbnail)
@@ -664,8 +675,7 @@ private fun nextTrack() {
                     }
                 }
 
-                Log.d(
-                    "PlaybackService",
+                carLog(
                     "CAR_DIAG previous current=$currentId prev=$prevId history=${playbackHistory.size}"
                 )
 
@@ -715,10 +725,10 @@ private fun nextTrack() {
 
             val queue = QueueManager.get(this)
             val curIdx = queue.indexOfFirst { it.videoId == currentVideoId }
-            Log.d("PlaybackService", "CAR_DIAG current=$currentVideoId curIdx=$curIdx queueSize=${queue.size}")
+            carLog("CAR_DIAG current=$currentVideoId curIdx=$curIdx queueSize=${queue.size}")
             if (curIdx >= 0 && curIdx < queue.size - 1) {
                 val next = queue[curIdx + 1]
-                Log.d("PlaybackService", "CAR_DIAG queueNext=${next.videoId}")
+                carLog("CAR_DIAG queueNext=${next.videoId}")
                 Log.d("PlaybackService", "queue next: ${next.videoId}")
                 return VideoItem(
                     next.videoId, next.title, next.channel, next.thumbnail
@@ -834,6 +844,7 @@ private fun nextTrack() {
 
     private suspend fun playNext(item: VideoItem) {
         val player = exoPlayer ?: return
+        carLog("CAR_DIAG playNext ${item.videoId} (${item.title.take(20)})")
         try {
             withContext(Dispatchers.Main) {
                 player.currentMediaItem?.mediaId?.let { currentId ->
@@ -1050,6 +1061,22 @@ private fun nextTrack() {
 
     /** 알림·차량 등 서비스 밖에서 이전 곡을 요청할 때 */
     fun skipPrevious() = previousTrack()
+
+    /**
+     * 차량(블루투스) 버튼 진단용 로그.
+     * 오디오 화면에서 제목을 길게 누르면 보이는 audio_diag.log 에도 같이 남겨서
+     * 폰만으로 '차량 버튼이 서비스까지 왔는지 / 어떤 곡으로 넘어갔는지' 확인할 수 있게 한다.
+     */
+    private fun carLog(msg: String) {
+        Log.d("PlaybackService", msg)
+        try {
+            val f = java.io.File(filesDir, "audio_diag.log")
+            if (f.exists() && f.length() > 500_000) f.writeText("")
+            val ts = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+                .format(java.util.Date())
+            f.appendText("[$ts] CAR $msg\n")
+        } catch (_: Exception) {}
+    }
 
     fun refreshNotification() {
         try {
