@@ -37,6 +37,9 @@ class PlaybackService : MediaSessionService() {
 
 private var resolvingNext = false
 
+    // 차량 버튼 연타 대응: 다음 곡을 찾는 중에 들어온 추가 요청 수
+    private val pendingSkips = java.util.concurrent.atomic.AtomicInteger(0)
+
     private val endListener = object : Player.Listener {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -577,6 +580,11 @@ private fun nextTrack() {
         }
 
         carLog("CAR_DIAG nextTrack entered")
+        if (resolvingNext) {
+            pendingSkips.incrementAndGet()
+            carLog("CAR_DIAG nextTrack busy → pending=${pendingSkips.get()}")
+            return
+        }
         serviceScope.launch {
             val next = resolveNext()
             carLog("CAR_DIAG resolved=${next?.videoId}")
@@ -584,6 +592,12 @@ private fun nextTrack() {
                 playNext(next)
             } else {
                 Log.d("PlaybackService", "nextTrack: no next")
+            }
+            // 차량에서 연타해도 첫 곡만 처리되고 나머지가 버려지지 않게
+            if (pendingSkips.get() > 0) {
+                pendingSkips.decrementAndGet()
+                carLog("CAR_DIAG pending skip 처리")
+                nextTrack()
             }
         }
     }
