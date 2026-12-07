@@ -1983,7 +1983,7 @@ private fun playNextRelated() {
             } catch (e: Exception) {
             }
 
-            HistoryDatabase.get(this@PlayerActivity).downloadDao.insert(
+            HistoryDatabase.get(this@PlayerActivity).downloadDao().insert(
                 DownloadEntity(
                     videoId = currentVideoId,
                     title = currentTitle,
