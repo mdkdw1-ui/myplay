@@ -80,7 +80,7 @@ class DownloadsActivity : AppCompatActivity() {
                                 dao.insert(e.copy(
                                     title = v.title,
                                     channel = v.channelName,
-                                    thumbnail = v.qualities.firstOrNull()?.url ?: ""
+                                    thumbnail = "https://i.ytimg.com/vi/${e.videoId}/hqdefault.jpg"
                                 ))
                             }
                         } catch (_: Exception) {}

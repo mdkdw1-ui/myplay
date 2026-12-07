@@ -1847,6 +1847,7 @@ private fun playNextRelated() {
 
     // ========== 📥 다운로드 ==========
     private var isDownloading = false
+    private var downloadJob: Job? = null
     private var subtitleOffsetX = 0f
     private var subtitleOffsetY = 0f
     private var subtitleDragActive = false
@@ -1864,206 +1865,249 @@ private fun playNextRelated() {
             return
         }
 
-        // ★ 다운로드 형식 선택
         android.app.AlertDialog.Builder(this)
             .setTitle("다운로드 형식")
             .setItems(arrayOf("🎬 영상 포함 (mp4)", "🎵 음악만 (m4a)")) { _, which ->
-                doDownload(which == 1)
+                if (which == 1) startAudioDownload() else pickDownloadQuality()
             }
             .setNegativeButton("취소", null)
             .show()
     }
 
+    private fun pickDownloadQuality() {
+        val qualities = arrayOf("360p (가벼움)", "480p", "720p (권장)", "1080p (원본)")
+        val qValues = arrayOf("360", "480", "720", "1080")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("다운로드 화질 선택")
+            .setItems(qualities) { _, which -> startVideoDownload(qValues[which]) }
+            .setNegativeButton("취소", null)
+            .show()
+    }
 
-    /** ★ 서버 /media_download에서 선택 화질로 다운로드 */
-    private fun doDownloadWithQuality(quality: String) {
+    /** 실제 다운로드는 MediaDownloader가 맡고, 여기서는 상태·진행률만 그린다. */
+    private fun newDownloadDialog(title: String): android.app.ProgressDialog {
+        val d = android.app.ProgressDialog(this).apply {
+            setTitle(title)
+            setMessage(currentTitle)
+            setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            setCancelable(false)
+        }
+        d.setButton(android.content.DialogInterface.BUTTON_NEGATIVE, "취소") { _, _ ->
+            downloadJob?.cancel()
+        }
+        d.show()
+        d.setIndeterminate(true)
+        return d
+    }
+
+    /** 진행률이 뒤로 가지 않게 하면서 다이얼로그/버튼을 갱신 */
+    private fun renderDownloadState(
+        dialog: android.app.ProgressDialog,
+        quality: String,
+        state: MediaDownloader.State,
+        lastPctHolder: IntArray,
+        indeterminateHolder: BooleanArray
+    ) {
+        if (!dialog.isShowing) return
+        val phaseTitle = when (state.phase) {
+            MediaDownloader.Phase.PREPARING -> "영상 정보 가져오는 중 (${quality}p)"
+            MediaDownloader.Phase.VIDEO -> "다운로드 중 (${quality}p)"
+            MediaDownloader.Phase.AUDIO -> "음성 받는 중 (${quality}p)"
+            MediaDownloader.Phase.MUXING -> "영상+음성 합치는 중 (${quality}p)"
+            MediaDownloader.Phase.SAVING -> "저장 중 (${quality}p)"
+        }
+        dialog.setTitle(phaseTitle)
+        if (state.percent >= 0) {
+            if (state.percent > lastPctHolder[0]) lastPctHolder[0] = state.percent
+            if (indeterminateHolder[0]) {
+                indeterminateHolder[0] = false
+                dialog.setIndeterminate(false)
+            }
+            dialog.progress = lastPctHolder[0].coerceIn(0, 100)
+            btnDownload.text = "⏳ ${lastPctHolder[0]}%"
+        } else {
+            if (!indeterminateHolder[0]) {
+                indeterminateHolder[0] = true
+                dialog.setIndeterminate(true)
+            }
+            val mb = String.format(java.util.Locale.US, "%.1f", state.bytes / 1024.0 / 1024.0)
+            dialog.setMessage("${currentTitle}\n${mb}MB 받는 중")
+            btnDownload.text = "⏳"
+        }
+    }
+
+    private fun startVideoDownload(quality: String) {
         if (currentVideoId.isBlank()) return
-        val token = try {
-            getSharedPreferences("server_auth", MODE_PRIVATE).getString("jwt", null)
-        } catch (_: Exception) { null }
-        if (token.isNullOrBlank()) {
-            Toast.makeText(this, "인증이 필요합니다", Toast.LENGTH_SHORT).show()
+        if (isDownloading) {
+            Toast.makeText(this, "이미 다운로드 중입니다", Toast.LENGTH_SHORT).show()
             return
         }
-        val url = "${ServerConfig.get()}/media_download?v=$currentVideoId&q=$quality&token=$token"
-        lifecycleScope.launch {
-            val exists = try {
-                HistoryDatabase.get(applicationContext).downloadDao().isDownloaded(currentVideoId)
-            } catch (e: Exception) { false }
-            if (exists) {
-                Toast.makeText(this@PlayerActivity, "이미 다운로드됨", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            isDownloading = true
-            btnDownload.text = "⏳ 0%"
-            val progressDialog = android.app.ProgressDialog(this@PlayerActivity).apply {
-                setTitle("다운로드 중 (${quality}p)")
-                setMessage(currentTitle)
-                setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
-                max = 100
-                setCancelable(false)
-                show()
-            }
-            // ★ 서버는 신규 다운로드 시 Content-Length를 보내지 않아
-            // AppDownloader의 바이트 기준 %가 0%에 멈춘다. 서버가
-            // yt-dlp %를 추적해 두는 /download_progress를 0.5초마다
-            // 폴링해 다이얼로그와 버튼에 표시한다. 바이트 기준 %와
-            // 서버 % 중 큰 값을 쓰며, %가 뒤로 가지 않게 한다.
-            val shownPct = java.util.concurrent.atomic.AtomicInteger(0)
-            fun showPct(p: Int) {
-                val v = p.coerceIn(0, 100)
-                while (true) {
-                    val cur = shownPct.get()
-                    if (v <= cur) return
-                    if (shownPct.compareAndSet(cur, v)) break
-                }
-                runOnUiThread {
-                    progressDialog.progress = v
-                    btnDownload.text = "⏳ $v%"
-                }
-            }
-            val progressUrl = "${ServerConfig.get()}/download_progress?v=$currentVideoId&q=$quality&token=$token"
-            val pollJob = lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                var lastStatus = ""
-                while (isActive) {
+        val videoId = currentVideoId
+        isDownloading = true
+        btnDownload.text = "⏳"
+        val dialog = newDownloadDialog("다운로드 준비 중 (${quality}p)")
+        val lastPct = intArrayOf(-1)
+        val indeterminate = booleanArrayOf(true)
+
+        downloadJob = lifecycleScope.launch {
+            try {
+                val already = withContext(Dispatchers.IO) {
                     try {
-                        val conn = java.net.URL(progressUrl).openConnection() as java.net.HttpURLConnection
-                        conn.connectTimeout = 5000
-                        conn.readTimeout = 5000
-                        if (conn.responseCode in 200..299) {
-                            val body = conn.inputStream.bufferedReader().use { it.readText() }
-                            val json = org.json.JSONObject(body)
-                            val pct = json.optInt("percent", -1)
-                            if (pct >= 0) showPct(pct)
-                            // ★ 추출 단계는 %가 0%라 멈춘 것처럼 보인다.
-                            // 서버 상태를 읽어 제목에 표시한다.
-                            val status = json.optString("status", "")
-                            if (status.isNotBlank() && status != lastStatus) {
-                                lastStatus = status
-                                val title = when (status) {
-                                    "extracting" -> "영상 정보 가져오는 중 (${quality}p)"
-                                    "merging" -> "합치는 중 (${quality}p)"
-                                    else -> "다운로드 중 (${quality}p)"
-                                }
-                                runOnUiThread { progressDialog.setTitle(title) }
-                            }
-                        }
-                    } catch (_: Exception) {}
-                    kotlinx.coroutines.delay(500)
+                        val item = HistoryDatabase.get(applicationContext).downloadDao().getById(videoId)
+                        item != null && !item.isAudioOnly &&
+                            java.io.File(item.filePath).let { it.exists() && it.length() > 80_000 }
+                    } catch (_: Exception) { false }
                 }
-            }
-            val file = AppDownloader.download(
-                applicationContext, currentVideoId, url, audioOnly = false
-            ) { pct -> showPct(pct) }
-            pollJob.cancel()
-            progressDialog.dismiss()
-            isDownloading = false
-            btnDownload.text = "📥"
-            if (file != null) {
-                try { AppDownloader.exportToPublicDownload(applicationContext, file) } catch (_: Exception) {}
-                HistoryDatabase.get(applicationContext).downloadDao().insert(
-                    DownloadEntity(
-                        videoId = currentVideoId,
-                        title = "$currentTitle (${quality}p)",
-                        channel = currentChannel,
-                        thumbnail = currentThumb,
-                        filePath = file.absolutePath,
-                        sizeBytes = file.length(),
-                        downloadedAt = System.currentTimeMillis(),
-                        isAudioOnly = false
-                    )
-                )
-                Toast.makeText(this@PlayerActivity, "다운로드 완료 (${quality}p, ${file.length()/1024/1024}MB)", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(this@PlayerActivity, "다운로드 실패", Toast.LENGTH_LONG).show()
+                if (already) {
+                    dialog.dismiss()
+                    Toast.makeText(this@PlayerActivity, "이미 다운로드됨", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+
+                val outcome = MediaDownloader.downloadVideo(
+                    applicationContext, videoId, quality
+                ) { st ->
+                    runOnUiThread { renderDownloadState(dialog, quality, st, lastPct, indeterminate) }
+                }
+                dialog.dismiss()
+
+                when (outcome) {
+                    is MediaDownloader.Outcome.Ok -> {
+                        val f = outcome.file
+                        try {
+                            HistoryDatabase.get(applicationContext).downloadDao().insert(
+                                DownloadEntity(
+                                    videoId = videoId,
+                                    title = "$currentTitle (${quality}p)",
+                                    channel = currentChannel,
+                                    thumbnail = currentThumb,
+                                    filePath = f.absolutePath,
+                                    sizeBytes = f.length(),
+                                    downloadedAt = System.currentTimeMillis(),
+                                    isAudioOnly = false
+                                )
+                            )
+                        } catch (e: Exception) {
+                            android.util.Log.e("PlayerActivity", "download db insert: ${e.message}")
+                        }
+                        val mb = f.length() / 1024 / 1024
+                        val note = if (outcome.note.isBlank()) "" else " · ${outcome.note}"
+                        Toast.makeText(
+                            this@PlayerActivity,
+                            "다운로드 완료 (${quality}p, ${mb}MB)$note",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        // Download 폴더 내보내기는 뒤에서 조용히
+                        withContext(Dispatchers.IO) {
+                            try { AppDownloader.exportToPublicDownload(applicationContext, f) } catch (_: Exception) {}
+                        }
+                    }
+                    is MediaDownloader.Outcome.Failed -> Toast.makeText(
+                        this@PlayerActivity,
+                        "다운로드 실패: ${outcome.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                try { dialog.dismiss() } catch (_: Exception) {}
+                Toast.makeText(this@PlayerActivity, "다운로드를 취소했습니다", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                try { dialog.dismiss() } catch (_: Exception) {}
+                Toast.makeText(
+                    this@PlayerActivity,
+                    "다운로드 실패: ${e.message ?: e.javaClass.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                isDownloading = false
+                btnDownload.text = "📥"
+                downloadJob = null
             }
         }
     }
 
-    private fun doDownload(audioOnly: Boolean) {
-        // ★ 영상 다운로드는 화질 선택 다이얼로그 (스트리밍 화질과 무관)
-        if (!audioOnly) {
-            val qualities = arrayOf("360p (가벼움)", "480p", "720p (권장)", "1080p (원본)")
-            val qValues = arrayOf("360", "480", "720", "1080")
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("다운로드 화질 선택")
-                .setItems(qualities) { _, which ->
-                    doDownloadWithQuality(qValues[which])
-                }
-                .setNegativeButton("취소", null)
-                .show()
+    private fun startAudioDownload() {
+        if (currentVideoId.isBlank()) return
+        if (isDownloading) {
+            Toast.makeText(this, "이미 다운로드 중입니다", Toast.LENGTH_SHORT).show()
             return
         }
-        // 오디오만 다운로드는 기존 로직
-        val streamUrl = currentAudioUrl ?: currentStreamUrl
-        if (streamUrl.isNullOrBlank()) {
-            Toast.makeText(this, "스트림이 없습니다", Toast.LENGTH_SHORT).show()
-            return
-        }
+        val videoId = currentVideoId
+        isDownloading = true
+        btnDownload.text = "⏳"
+        val dialog = newDownloadDialog("음악 준비 중")
+        val lastPct = intArrayOf(-1)
+        val indeterminate = booleanArrayOf(true)
 
-        lifecycleScope.launch {
-            val exists = try {
-                HistoryDatabase.get(applicationContext).downloadDao().isDownloaded(currentVideoId)
-            } catch (e: Exception) { false }
-
-            if (exists) {
-                Toast.makeText(this@PlayerActivity, "이미 다운로드됨", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-
-            isDownloading = true
-            btnDownload.text = "⏳ 0%"
-
-            val progressDialog = android.app.ProgressDialog(this@PlayerActivity).apply {
-                setTitle("다운로드 중")
-                setMessage(currentTitle)
-                setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
-                max = 100
-                setCancelable(false)
-                show()
-            }
-
-            val file = AppDownloader.download(
-                applicationContext,
-                currentVideoId,
-                streamUrl,
-                audioOnly = audioOnly
-            ) { pct ->
-                runOnUiThread {
-                    progressDialog.progress = pct
-                    btnDownload.text = "⏳ $pct%"
+        downloadJob = lifecycleScope.launch {
+            try {
+                val already = withContext(Dispatchers.IO) {
+                    try {
+                        val item = HistoryDatabase.get(applicationContext).downloadDao().getById(videoId)
+                        item != null && item.isAudioOnly &&
+                            java.io.File(item.filePath).let { it.exists() && it.length() > 80_000 }
+                    } catch (_: Exception) { false }
                 }
-            }
+                if (already) {
+                    dialog.dismiss()
+                    Toast.makeText(this@PlayerActivity, "이미 다운로드됨", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
 
-            progressDialog.dismiss()
-            isDownloading = false
-            btnDownload.text = "📥"
+                val outcome = MediaDownloader.downloadAudio(applicationContext, videoId) { st ->
+                    runOnUiThread { renderDownloadState(dialog, "m4a", st, lastPct, indeterminate) }
+                }
+                dialog.dismiss()
 
-            if (file != null) {
-                val size = file.length()
-                // ★ Download 폴더로 자동 내보내기
-                try {
-                    AppDownloader.exportToPublicDownload(applicationContext, file)
-                } catch (_: Exception) {}
-                HistoryDatabase.get(applicationContext).downloadDao().insert(
-                    DownloadEntity(
-                        videoId = currentVideoId,
-                        title = currentTitle,
-                        channel = currentChannel,
-                        thumbnail = currentThumb,
-                        filePath = file.absolutePath,
-                        sizeBytes = size,
-                        downloadedAt = System.currentTimeMillis(),
-                        isAudioOnly = audioOnly
-                    )
-                )
+                when (outcome) {
+                    is MediaDownloader.Outcome.Ok -> {
+                        val f = outcome.file
+                        try {
+                            HistoryDatabase.get(applicationContext).downloadDao().insert(
+                                DownloadEntity(
+                                    videoId = videoId,
+                                    title = currentTitle,
+                                    channel = currentChannel,
+                                    thumbnail = currentThumb,
+                                    filePath = f.absolutePath,
+                                    sizeBytes = f.length(),
+                                    downloadedAt = System.currentTimeMillis(),
+                                    isAudioOnly = true
+                                )
+                            )
+                        } catch (e: Exception) {
+                            android.util.Log.e("PlayerActivity", "download db insert: ${e.message}")
+                        }
+                        Toast.makeText(
+                            this@PlayerActivity,
+                            "다운로드 완료 (음악, ${f.length() / 1024 / 1024}MB)",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        withContext(Dispatchers.IO) {
+                            try { AppDownloader.exportToPublicDownload(applicationContext, f) } catch (_: Exception) {}
+                        }
+                    }
+                    is MediaDownloader.Outcome.Failed -> Toast.makeText(
+                        this@PlayerActivity,
+                        "다운로드 실패: ${outcome.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                try { dialog.dismiss() } catch (_: Exception) {}
+                Toast.makeText(this@PlayerActivity, "다운로드를 취소했습니다", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                try { dialog.dismiss() } catch (_: Exception) {}
                 Toast.makeText(
                     this@PlayerActivity,
-                    "다운로드 완료 (${size / 1024 / 1024}MB)",
+                    "다운로드 실패: ${e.message ?: e.javaClass.simpleName}",
                     Toast.LENGTH_LONG
                 ).show()
-            } else {
-                Toast.makeText(this@PlayerActivity, "다운로드 실패", Toast.LENGTH_LONG).show()
+            } finally {
+                isDownloading = false
+                btnDownload.text = "📥"
+                downloadJob = null
             }
         }
     }
