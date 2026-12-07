@@ -1877,64 +1877,137 @@ private fun playNextRelated() {
 
     /** ★ 서버 /media_download에서 선택 화질로 다운로드 */
     private fun doDownloadWithQuality(quality: String) {
-        if (currentVideoId.isBlank()) return
-        val token = try {
-            getSharedPreferences("server_auth", MODE_PRIVATE).getString("jwt", null)
-        } catch (_: Exception) { null }
-        if (token.isNullOrBlank()) {
-            Toast.makeText(this, "인증이 필요합니다", Toast.LENGTH_SHORT).show()
-            return
+    if (currentVideoId.isBlank()) return
+
+    val token = try {
+        getSharedPreferences("server_auth", MODE_PRIVATE)
+            .getString("jwt", null)
+    } catch (e: Exception) {
+        null
+    }
+
+    if (token.isNullOrBlank()) {
+        Toast.makeText(this, "로그인이 필요합니다", Toast.LENGTH_SHORT).show()
+        return
+    }
+
+    val downloadUrl =
+        "http://193.123.167.118:5000/media_download?v=$currentVideoId&q=$quality&token=$token"
+
+    val progressUrl =
+        "http://193.123.167.118:5000/download_progress?v=$currentVideoId&q=$quality&token=$token"
+
+    lifecycleScope.launch {
+        val exists = try {
+            HistoryDatabase.getApplicationContext()
+                .downloadDao.isDownloaded(currentVideoId)
+        } catch (e: Exception) {
+            false
         }
-        val url = "${ServerConfig.get()}/media_download?v=$currentVideoId&q=$quality&token=$token"
-        lifecycleScope.launch {
-            val exists = try {
-                HistoryDatabase.get(applicationContext).downloadDao().isDownloaded(currentVideoId)
-            } catch (e: Exception) { false }
-            if (exists) {
-                Toast.makeText(this@PlayerActivity, "이미 다운로드됨", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            isDownloading = true
-            btnDownload.text = "⏳ 0%"
-            val progressDialog = android.app.ProgressDialog(this@PlayerActivity).apply {
-                setTitle("다운로드 중 (${quality}p)")
-                setMessage(currentTitle)
-                setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
-                max = 100
-                setCancelable(false)
-                show()
-            }
-            val file = AppDownloader.download(
-                applicationContext, currentVideoId, url, audioOnly = false
-            ) { pct ->
-                runOnUiThread {
-                    progressDialog.progress = pct
-                    btnDownload.text = "⏳ $pct%"
+
+        if (exists) {
+            Toast.makeText(this@PlayerActivity, "이미 다운로드된 영상입니다", Toast.LENGTH_SHORT).show()
+            return@launch
+        }
+
+        isDownloading = true
+        btnDownload.text = "0%"
+
+        val progressDialog = android.app.ProgressDialog(this@PlayerActivity).apply {
+            setTitle("${quality}p")
+            setMessage(currentTitle)
+            setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            setCancelable(false)
+            show()
+        }
+
+        val progressJob = launch {
+            while (isActive) {
+                try {
+                    val client = okhttp3.OkHttpClient()
+                    val request = okhttp3.Request.Builder()
+                        .url(progressUrl)
+                        .build()
+
+                    val response = withContext(Dispatchers.IO) {
+                        client.newCall(request).execute()
+                    }
+
+                    val body = response.body?.string()
+                    response.close()
+
+                    if (!body.isNullOrBlank()) {
+                        val json = org.json.JSONObject(body)
+                        val percent = json.optInt("percent", 0)
+                        val status = json.optString("status", "downloading")
+
+                        runOnUiThread {
+                            progressDialog.progress = percent
+                            btnDownload.text = when (status) {
+                                "merging" -> "병합 중"
+                                "completed" -> "100%"
+                                "failed" -> "실패"
+                                else -> "$percent%"
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
                 }
+
+                delay(1000)
             }
-            progressDialog.dismiss()
-            isDownloading = false
-            btnDownload.text = "📥"
-            if (file != null) {
-                try { AppDownloader.exportToPublicDownload(applicationContext, file) } catch (_: Exception) {}
-                HistoryDatabase.get(applicationContext).downloadDao().insert(
-                    DownloadEntity(
-                        videoId = currentVideoId,
-                        title = "$currentTitle (${quality}p)",
-                        channel = currentChannel,
-                        thumbnail = currentThumb,
-                        filePath = file.absolutePath,
-                        sizeBytes = file.length(),
-                        downloadedAt = System.currentTimeMillis(),
-                        isAudioOnly = false
-                    )
+        }
+
+        val file = AppDownloader.download(
+            applicationContext,
+            currentVideoId,
+            downloadUrl,
+            audioOnly = false
+        ) { pct ->
+            runOnUiThread {
+                progressDialog.progress = pct
+                btnDownload.text = "$pct%"
+            }
+        }
+
+        progressJob.cancel()
+        progressDialog.dismiss()
+        isDownloading = false
+
+        if (file != null) {
+            btnDownload.text = "다운로드"
+
+            try {
+                AppDownloader.exportToPublicDownload(applicationContext, file)
+            } catch (e: Exception) {
+            }
+
+            HistoryDatabase.getApplicationContext().downloadDao.insert(
+                DownloadEntity(
+                    videoId = currentVideoId,
+                    title = currentTitle,
+                    quality = "${quality}p",
+                    channel = currentChannel,
+                    thumbnail = currentThumb,
+                    filePath = file.absolutePath,
+                    sizeBytes = file.length(),
+                    downloadedAt = System.currentTimeMillis(),
+                    isAudioOnly = false
                 )
-                Toast.makeText(this@PlayerActivity, "다운로드 완료 (${quality}p, ${file.length()/1024/1024}MB)", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(this@PlayerActivity, "다운로드 실패", Toast.LENGTH_LONG).show()
-            }
+            )
+
+            Toast.makeText(
+                this@PlayerActivity,
+                "다운로드 완료: ${file.length() / 1024 / 1024}MB",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            btnDownload.text = "다운로드"
+            Toast.makeText(this@PlayerActivity, "다운로드 실패", Toast.LENGTH_LONG).show()
         }
     }
+}
 
     private fun doDownload(audioOnly: Boolean) {
         // ★ 영상 다운로드는 화질 선택 다이얼로그 (스트리밍 화질과 무관)
