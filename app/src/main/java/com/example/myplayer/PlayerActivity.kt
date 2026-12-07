@@ -1900,7 +1900,7 @@ private fun playNextRelated() {
     lifecycleScope.launch {
         val exists = try {
             HistoryDatabase.get(this@PlayerActivity)
-                .downloadDao.isDownloaded(currentVideoId)
+                .downloadDao().isDownloaded(currentVideoId)
         } catch (e: Exception) {
             false
         }
