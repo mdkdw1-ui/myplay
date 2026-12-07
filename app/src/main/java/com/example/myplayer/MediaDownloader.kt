@@ -176,7 +176,7 @@ object MediaDownloader {
             val finalFile = File(d, "$videoId.mp4")
             val tmp = File(d, "$videoId.merged360.part")
             val r = streamToFile(
-                url = "$base()/media_merged?v=$videoId&token=$tok",
+                url = "${base()}/media_merged?v=$videoId&token=$tok",
                 tok = tok, dest = tmp, phase = Phase.VIDEO, pctFrom = 0, pctTo = 98, onState = onState
             )
             if (r.ok && tmp.length() >= MIN_BYTES) {
@@ -197,7 +197,7 @@ object MediaDownloader {
         val aTmp = File(d, "$videoId.audio.part")
         try {
             val vr = streamToFile(
-                url = "$base()/media_video_only?v=$videoId&h=$q&token=$tok",
+                url = "${base()}/media_video_only?v=$videoId&h=$q&token=$tok",
                 tok = tok, dest = vTmp, phase = Phase.VIDEO, pctFrom = 0, pctTo = 60, onState = onState
             )
             if (!vr.ok || vTmp.length() < MIN_BYTES) {
@@ -205,7 +205,7 @@ object MediaDownloader {
                 return@withContext Outcome.Failed(describe("영상 스트림", vr))
             }
             val ar = streamToFile(
-                url = "$base()/media_audio_only?v=$videoId&token=$tok",
+                url = "${base()}/media_audio_only?v=$videoId&token=$tok",
                 tok = tok, dest = aTmp, phase = Phase.AUDIO, pctFrom = 60, pctTo = 80, onState = onState
             )
             if (!ar.ok || aTmp.length() < MIN_BYTES) {
@@ -232,7 +232,7 @@ object MediaDownloader {
         val finalFile = File(d, "$videoId.mp4")
         val tmp = File(d, "$videoId.fallback.part")
         val r = streamToFile(
-            url = "$base()/media_merged?v=$videoId&token=$tok",
+            url = "${base()}/media_merged?v=$videoId&token=$tok",
             tok = tok, dest = tmp, phase = Phase.VIDEO, pctFrom = 0, pctTo = 98, onState = onState
         )
         if (r.ok && tmp.length() >= MIN_BYTES) {
@@ -262,7 +262,7 @@ object MediaDownloader {
         val d = dir(ctx)
         val tmp = File(d, "$videoId.a.part")
         val r = streamToFile(
-            url = "$base()/media_audio_only?v=$videoId&token=$tok",
+            url = "${base()}/media_audio_only?v=$videoId&token=$tok",
             tok = tok, dest = tmp, phase = Phase.VIDEO, pctFrom = 0, pctTo = 98, onState = onState
         )
         if (!r.ok || tmp.length() < MIN_BYTES) {
