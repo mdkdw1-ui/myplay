@@ -108,8 +108,14 @@ object VideoMuxer {
             val aOut = muxer.addTrack(aFmt)
             muxer.start()
 
-            val vBuf = ByteBuffer.allocateDirect(4 * 1024 * 1024)
-            val aBuf = ByteBuffer.allocateDirect(1024 * 1024)
+            // 샘플 한 개가 버퍼보다 크면 readSampleData가 -1을 주고 그 프레임이 빠진다.
+            // 트랙 포맷의 MAX_INPUT_SIZE를 우선 사용한다.
+            val vMax = if (vFmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+                vFmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 0
+            val aMax = if (aFmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+                aFmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 0
+            val vBuf = ByteBuffer.allocateDirect(vMax.coerceIn(1 shl 20, 24 shl 20))
+            val aBuf = ByteBuffer.allocateDirect(aMax.coerceIn(256 shl 10, 4 shl 20))
             val info = MediaCodec.BufferInfo()
 
             var vTime = vEx.sampleTime
@@ -124,6 +130,10 @@ object VideoMuxer {
                 }
                 if (takeVideo) {
                     val size = vEx.readSampleData(vBuf, 0)
+                    if (size < 0) {
+                        Log.e(TAG, "video sample too large / read fail at $vTime")
+                        return false
+                    }
                     if (size > 0) {
                         info.set(
                             0, size, vTime,
@@ -142,6 +152,10 @@ object VideoMuxer {
                     }
                 } else {
                     val size = aEx.readSampleData(aBuf, 0)
+                    if (size < 0) {
+                        Log.e(TAG, "audio sample too large / read fail at $aTime")
+                        return false
+                    }
                     if (size > 0) {
                         info.set(0, size, aTime, 0)
                         muxer.writeSampleData(aOut, aBuf, info)
