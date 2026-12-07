@@ -49,10 +49,10 @@ object VideoMuxer {
                         durUs = maxOf(durUs, fmt.getLong(MediaFormat.KEY_DURATION))
                     }
                     if (fmt.containsKey(MediaFormat.KEY_HEIGHT)) {
-                        height = maxOf(height, fmt.getInt(MediaFormat.KEY_HEIGHT))
+                        height = maxOf(height, fmt.getInteger(MediaFormat.KEY_HEIGHT))
                     }
                     if (fmt.containsKey(MediaFormat.KEY_WIDTH)) {
-                        width = maxOf(width, fmt.getInt(MediaFormat.KEY_WIDTH))
+                        width = maxOf(width, fmt.getInteger(MediaFormat.KEY_WIDTH))
                     }
                 } else if (mime.startsWith("audio/")) {
                     hasAudio = true
