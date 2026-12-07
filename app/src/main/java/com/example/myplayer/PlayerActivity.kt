@@ -1899,7 +1899,7 @@ private fun playNextRelated() {
 
     lifecycleScope.launch {
         val exists = try {
-            HistoryDatabase.getApplicationContext()
+            HistoryDatabase.get(this@PlayerActivity)
                 .downloadDao.isDownloaded(currentVideoId)
         } catch (e: Exception) {
             false
@@ -1960,7 +1960,7 @@ private fun playNextRelated() {
         }
 
         val file = AppDownloader.download(
-            applicationContext,
+            this@PlayerActivity,
             currentVideoId,
             downloadUrl,
             audioOnly = false
@@ -1983,11 +1983,10 @@ private fun playNextRelated() {
             } catch (e: Exception) {
             }
 
-            HistoryDatabase.getApplicationContext().downloadDao.insert(
+            HistoryDatabase.get(this@PlayerActivity).downloadDao.insert(
                 DownloadEntity(
                     videoId = currentVideoId,
                     title = currentTitle,
-                    quality = "${quality}p",
                     channel = currentChannel,
                     thumbnail = currentThumb,
                     filePath = file.absolutePath,
