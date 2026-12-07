@@ -1924,6 +1924,7 @@ private fun playNextRelated() {
             }
             val progressUrl = "${ServerConfig.get()}/download_progress?v=$currentVideoId&q=$quality&token=$token"
             val pollJob = lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                var lastStatus = ""
                 while (isActive) {
                     try {
                         val conn = java.net.URL(progressUrl).openConnection() as java.net.HttpURLConnection
@@ -1931,8 +1932,21 @@ private fun playNextRelated() {
                         conn.readTimeout = 5000
                         if (conn.responseCode in 200..299) {
                             val body = conn.inputStream.bufferedReader().use { it.readText() }
-                            val pct = org.json.JSONObject(body).optInt("percent", -1)
+                            val json = org.json.JSONObject(body)
+                            val pct = json.optInt("percent", -1)
                             if (pct >= 0) showPct(pct)
+                            // ★ 추출 단계는 %가 0%라 멈춘 것처럼 보인다.
+                            // 서버 상태를 읽어 제목에 표시한다.
+                            val status = json.optString("status", "")
+                            if (status.isNotBlank() && status != lastStatus) {
+                                lastStatus = status
+                                val title = when (status) {
+                                    "extracting" -> "영상 정보 가져오는 중 (${quality}p)"
+                                    "merging" -> "합치는 중 (${quality}p)"
+                                    else -> "다운로드 중 (${quality}p)"
+                                }
+                                runOnUiThread { progressDialog.title = title }
+                            }
                         }
                     } catch (_: Exception) {}
                     kotlinx.coroutines.delay(500)
