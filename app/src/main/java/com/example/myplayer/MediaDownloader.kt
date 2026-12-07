@@ -2,14 +2,11 @@ package com.example.myplayer
 
 import android.content.Context
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -108,25 +105,19 @@ object MediaDownloader {
 
         // 1) 서버가 병합 다운로드를 지원하면 단일 스트림으로 받는다.
         val mergedUrls = probeMergedUrls(videoId, q)
+        // 서버 준비(0~45%) → 파일 전송(45~98%) 로 나눠 진행률이 이어지게 한다.
         if (mergedUrls != null && prepareOnServer(videoId, q) { pct ->
-                onState(State(Phase.PREPARING, pct))
+                onState(State(Phase.PREPARING, if (pct < 0) -1 else pct * 45 / 100))
             }) {
             val finalFile = File(d, "$videoId.mp4")
             val tmp = File(d, "$videoId.merged.part")
-            var poll: Job? = null
             try {
-                val scope = CoroutineScope(currentCoroutineContext())
-                poll = scope.launch {
-                    pollServerProgress(videoId, q) { pct ->
-                        onState(State(Phase.VIDEO, pct, 0, -1))
-                    }
-                }
                 var r = streamToFile(
                     url = mergedUrls,
                     tok = tok,
                     dest = tmp,
                     phase = Phase.VIDEO,
-                    pctFrom = 0,
+                    pctFrom = 45,
                     pctTo = 98,
                     onState = onState
                 )
@@ -139,12 +130,11 @@ object MediaDownloader {
                         tok = tok,
                         dest = tmp,
                         phase = Phase.VIDEO,
-                        pctFrom = 0,
+                        pctFrom = 45,
                         pctTo = 98,
                         onState = onState
                     )
                 }
-                poll?.cancelAndJoin()
                 if (r.ok) {
                     val p = VideoMuxer.probe(tmp)
                     val good = tmp.length() >= MIN_BYTES && (p == null || (p.hasVideo && p.hasAudio))
@@ -165,7 +155,6 @@ object MediaDownloader {
                     }
                 }
             } finally {
-                try { poll?.cancel() } catch (_: Exception) {}
                 if (tmp.exists()) tmp.delete()
             }
         }
@@ -218,7 +207,12 @@ object MediaDownloader {
                 }
                 if (merged) {
                     onState(State(Phase.SAVING, 100))
-                    return@withContext Outcome.Ok(out, "")
+                    // 서버 영상 캐시가 낮은 화질이면 실제 화질을 알려 준다.
+                    val actualH = VideoMuxer.probe(out)?.height ?: 0
+                    val wantH = q.toIntOrNull() ?: 0
+                    val note = if (actualH in 1..2000 && wantH > 0 && actualH < wantH - 60)
+                        "실제 ${actualH}p" else ""
+                    return@withContext Outcome.Ok(out, note)
                 }
                 Log.w(TAG, "로컬 병합 실패 → 360p 병합본으로 폴백")
             }
@@ -354,33 +348,6 @@ object MediaDownloader {
             kotlinx.coroutines.delay(800)
         }
         return false
-    }
-
-    private suspend fun pollServerProgress(
-        videoId: String,
-        quality: String,
-        onServerPercent: (Int) -> Unit
-    ) {
-        val b = base()
-        val tok = token() ?: return
-        val url = "$b/download_progress?v=$videoId&q=$quality&token=$tok"
-        while (currentCoroutineContext().isActive) {
-            try {
-                val req = Request.Builder().url(url)
-                    .header("Authorization", "Bearer $tok").get().build()
-                pollHttp.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val body = resp.body?.string() ?: ""
-                            if (body.isNotBlank()) {
-                                val pct = JSONObject(body).optInt("percent", -1)
-                                if (pct >= 0) onServerPercent(pct.coerceIn(0, 99))
-                            }
-                        }
-                    }
-            } catch (_: Exception) {
-            }
-            kotlinx.coroutines.delay(600)
-        }
     }
 
     /**

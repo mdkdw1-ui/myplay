@@ -24,7 +24,9 @@ object VideoMuxer {
     data class Probe(
         val hasVideo: Boolean,
         val hasAudio: Boolean,
-        val durationMs: Long
+        val durationMs: Long,
+        val height: Int = 0,
+        val width: Int = 0
     )
 
     /** 파일이 실제로 재생 가능한 트랙을 갖는지 확인. 파싱 실패면 null. */
@@ -36,6 +38,8 @@ object VideoMuxer {
             var hasVideo = false
             var hasAudio = false
             var durUs = 0L
+            var height = 0
+            var width = 0
             for (i in 0 until ex.trackCount) {
                 val fmt = ex.getTrackFormat(i)
                 val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
@@ -44,11 +48,17 @@ object VideoMuxer {
                     if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
                         durUs = maxOf(durUs, fmt.getLong(MediaFormat.KEY_DURATION))
                     }
+                    if (fmt.containsKey(MediaFormat.KEY_HEIGHT)) {
+                        height = maxOf(height, fmt.getInt(MediaFormat.KEY_HEIGHT))
+                    }
+                    if (fmt.containsKey(MediaFormat.KEY_WIDTH)) {
+                        width = maxOf(width, fmt.getInt(MediaFormat.KEY_WIDTH))
+                    }
                 } else if (mime.startsWith("audio/")) {
                     hasAudio = true
                 }
             }
-            Probe(hasVideo, hasAudio, durUs / 1000)
+            Probe(hasVideo, hasAudio, durUs / 1000, height, width)
         } catch (t: Throwable) {
             Log.w(TAG, "probe fail ${file.name}: ${t.message}")
             null
