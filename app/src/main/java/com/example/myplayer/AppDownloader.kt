@@ -25,7 +25,13 @@ object AppDownloader {
         try {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 15000
-            conn.readTimeout = 60000
+            // ★ 읽기 타임아웃 60초 → 5분. 서버는 신규 다운로드 시
+            // yt-dlp 추출(웹페이지·JS 챌린지·PO 토큰)에 30~60초를
+            // 쓰고 그 동안 응답 바이트가 하나도 안 온다. 60초면
+            // 추출 중에 타임아웃이 나서 "다운로드 실패"가 뜬다.
+            // 추출이 끝나면 데이터가 계속 오므로, 긴 타임아웃은
+            // 실제로는 추출 구간에만 의미가 있다.
+            conn.readTimeout = 300000
             conn.setRequestProperty("User-Agent", "Mozilla/5.0")
             conn.connect()
 
