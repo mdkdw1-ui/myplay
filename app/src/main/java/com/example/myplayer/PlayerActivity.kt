@@ -1945,7 +1945,7 @@ private fun playNextRelated() {
                                     "merging" -> "합치는 중 (${quality}p)"
                                     else -> "다운로드 중 (${quality}p)"
                                 }
-                                runOnUiThread { progressDialog.title = title }
+                                runOnUiThread { progressDialog.setTitle(title) }
                             }
                         }
                     } catch (_: Exception) {}
