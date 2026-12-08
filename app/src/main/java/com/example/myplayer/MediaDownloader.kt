@@ -385,13 +385,14 @@ object MediaDownloader {
                     .header("Authorization", "Bearer $tok")
                     .header("Accept-Encoding", "identity")
                 if (resumeFrom > 0L) rb.header("Range", "bytes=$resumeFrom-")
-                call = client().newCall(rb.get().build())
+                val c = client().newCall(rb.get().build())
+                call = c
 
                 val job = currentCoroutineContext()[Job]
-                job?.invokeOnCompletion { cause -> if (cause != null) call?.cancel() }
+                job?.invokeOnCompletion { cause -> if (cause != null) c.cancel() }
 
                 try {
-                    val resp = call.execute()
+                    val resp = c.execute()
                     if (!resp.isSuccessful) {
                         val snippet = try {
                             resp.body?.string()?.take(200)?.replace("\n", " ") ?: ""
