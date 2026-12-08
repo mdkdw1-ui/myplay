@@ -1918,6 +1918,18 @@ private fun playNextRelated() {
             MediaDownloader.Phase.SAVING -> "저장 중 (${quality}p)"
         }
         dialog.setTitle(phaseTitle)
+        val mb = String.format(java.util.Locale.US, "%.1f", state.bytes / 1024.0 / 1024.0)
+        val msg = when {
+            state.phase == MediaDownloader.Phase.PREPARING -> "${currentTitle}\n서버에서 영상 준비 중..."
+            state.phase == MediaDownloader.Phase.MUXING -> "${currentTitle}\n영상+음성 합치는 중..."
+            state.phase == MediaDownloader.Phase.SAVING -> "${currentTitle}\n파일 저장 중..."
+            state.total > 0 -> {
+                val totalMb = String.format(java.util.Locale.US, "%.1f", state.total / 1024.0 / 1024.0)
+                "${currentTitle}\n${mb} / ${totalMb}MB 받는 중"
+            }
+            else -> "${currentTitle}\n${mb}MB 받는 중"
+        }
+        dialog.setMessage(msg)
         if (state.percent >= 0) {
             if (state.percent > lastPctHolder[0]) lastPctHolder[0] = state.percent
             if (indeterminateHolder[0]) {
@@ -1931,8 +1943,6 @@ private fun playNextRelated() {
                 indeterminateHolder[0] = true
                 dialog.setIndeterminate(true)
             }
-            val mb = String.format(java.util.Locale.US, "%.1f", state.bytes / 1024.0 / 1024.0)
-            dialog.setMessage("${currentTitle}\n${mb}MB 받는 중")
             btnDownload.text = "⏳"
         }
     }
