@@ -48,7 +48,7 @@ class ChapterReidentifyService : AccessibilityService() {
         if (inFlight) return
 
         walk(root)
-        val cardMarkers = setOf("AI 모드", "전체", "동영상", "이미지")
+        val cardMarkers = setOf("AI 모드", "전체", "동영상", "이미지", "노래", "가사", "음악")
         if (texts.none { it.trim() in cardMarkers }) return
 
         texts.forEachIndexed { index, text ->
@@ -58,7 +58,7 @@ class ChapterReidentifyService : AccessibilityService() {
         val normalized = texts.map {
             it.replace('\u00A0', ' ').trim()
         }
-        val songMeta = Regex("""^(.+)의\s+노래\s*[·‧•・]\s*\d{4}년$""")
+        val songMeta = Regex("""^(.+?)의\s+노래(?:\s*[·‧•・]\s*.*)?$""")
         val metaIndex = normalized.indexOfFirst {
             songMeta.matchEntire(it) != null
         }
