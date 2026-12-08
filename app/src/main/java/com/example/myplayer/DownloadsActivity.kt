@@ -108,7 +108,7 @@ class DownloadsActivity : AppCompatActivity() {
                 // ★ MediaStore.Downloads 컬렉션 (Download 폴더 전용)
                 val values = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.Downloads.DISPLAY_NAME, src.name)
-                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "video/mp4")
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, if (item.isAudioOnly || src.name.endsWith(".m4a", ignoreCase = true)) "audio/mp4" else "video/mp4")
                     put(android.provider.MediaStore.Downloads.RELATIVE_PATH,
                         android.os.Environment.DIRECTORY_DOWNLOADS + "/MyPlayer")
                     put(android.provider.MediaStore.Downloads.IS_PENDING, 1)

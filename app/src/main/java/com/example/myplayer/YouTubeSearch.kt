@@ -161,14 +161,10 @@ object YouTubeSearch {
                 node.optJSONObject("videoRenderer")?.let { v ->
                     val vid = v.optString("videoId", "")
                     if (vid.isNotBlank() && out.none { it.videoId == vid }) {
-                        val title = v.optJSONObject("title")?.let { t ->
-                            t.optString("simpleText").ifBlank {
-                                t.optJSONArray("runs")?.optJSONObject(0)?.optString("text", "") ?: ""
-                            }
-                        } ?: ""
-                        val channel = v.optJSONObject("ownerText")?.let { o ->
-                            o.optJSONArray("runs")?.optJSONObject(0)?.optString("text", "") ?: ""
-                        } ?: ""
+                        val title = extractText(v.optJSONObject("title"))
+                        val channel = extractText(v.optJSONObject("ownerText"))
+                            .ifBlank { extractText(v.optJSONObject("longBylineText")) }
+                            .ifBlank { extractText(v.optJSONObject("shortBylineText")) }
                         val thumb = v.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
                             ?.let { it.optJSONObject(it.length() - 1)?.optString("url", "") }
                             ?: "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
@@ -241,13 +237,37 @@ object YouTubeSearch {
                         }
                     } else if (vid.length == 11 && out.none { it.videoId == vid }) {
                         val title = meta?.optJSONObject("title")?.optString("content", "") ?: ""
-                        val channel = meta?.optJSONObject("metadata")
+                        val rows = meta?.optJSONObject("metadata")
                             ?.optJSONObject("contentMetadataViewModel")
-                            ?.optJSONArray("metadataRows")?.optJSONObject(0)
+                            ?.optJSONArray("metadataRows")
+                        val channel = rows?.optJSONObject(0)
                             ?.optJSONArray("metadataParts")?.optJSONObject(0)
                             ?.optJSONObject("text")?.optString("content", "") ?: ""
-                        val thumb = "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
-                        out.add(VideoItem(vid, title, channel, thumb))
+                        val row1 = rows?.optJSONObject(1)?.optJSONArray("metadataParts")
+                        val views = row1?.optJSONObject(0)?.optJSONObject("text")?.optString("content", "") ?: ""
+                        val upload = row1?.optJSONObject(1)?.optJSONObject("text")?.optString("content", "") ?: ""
+                        val tv = lv.optJSONObject("contentImage")?.optJSONObject("thumbnailViewModel")
+                        val dur = tv?.optJSONArray("overlays")?.let { ov ->
+                            var d = ""
+                            for (k in 0 until ov.length()) {
+                                val b = ov.optJSONObject(k)
+                                    ?.optJSONObject("thumbnailOverlayBadgeViewModel")
+                                    ?.optJSONArray("thumbnailBadges")?.optJSONObject(0)
+                                    ?.optJSONObject("thumbnailBadgeViewModel")?.optString("text", "")
+                                    ?: ov.optJSONObject(k)
+                                        ?.optJSONObject("thumbnailBottomOverlayViewModel")
+                                        ?.optJSONArray("badges")?.optJSONObject(0)
+                                        ?.optJSONObject("thumbnailBadgeViewModel")?.optString("text", "")
+                                    ?: ""
+                                if (b.isNotBlank()) { d = b; break }
+                            }
+                            d
+                        } ?: ""
+                        val thumb = tv?.optJSONObject("image")?.optJSONArray("sources")
+                            ?.let { it.optJSONObject(it.length() - 1)?.optString("url", "") }
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
+                        out.add(VideoItem(vid, title, channel, thumb, dur, views, upload))
                     }
                 }
                 val keys = node.keys()
@@ -323,43 +343,55 @@ object YouTubeSearch {
      * 여기서는 몇 가지 유효한 조합을 미리 정의해 사용.
      */
     private fun buildFilterParams(f: SearchFilter): String {
-        val sortKey = f.sort.name
-        val dateKey = f.uploadDate.name
-        val durKey = f.duration.name
-
-        // 재생목록만 보기
         if (f.type == SearchFilter.Type.PLAYLIST) return SearchFilter.Type.PLAYLIST.params
+        if (f.type == SearchFilter.Type.ALL &&
+            f.sort == SearchFilter.SortBy.RELEVANCE &&
+            f.uploadDate == SearchFilter.UploadDate.ALL &&
+            f.duration == SearchFilter.Duration.ALL
+        ) return ""
 
-        val combo = "$sortKey|$dateKey|$durKey"
-
-        // 유형/정렬/업로드 날짜/길이 모두 '전체'면 params 없이 보내
-        // 영상과 재생목록이 함께 내려오게 한다.
-        if (f.type == SearchFilter.Type.ALL && combo == "RELEVANCE|ALL|ALL") return ""
-
-        // 자주 쓰는 조합 매핑
-        return when (combo) {
-            // 정렬만
-            "RELEVANCE|ALL|ALL" -> "EgIQAQ%3D%3D"
-            "UPLOAD_DATE|ALL|ALL" -> "CAI%3D"
-            "VIEW_COUNT|ALL|ALL" -> "CAM%3D"
-            "RATING|ALL|ALL" -> "CAE%3D"
-            // 업로드 날짜
-            "RELEVANCE|HOUR|ALL" -> "EgIIAQ%3D%3D"
-            "RELEVANCE|TODAY|ALL" -> "EgIIAg%3D%3D"
-            "RELEVANCE|WEEK|ALL" -> "EgIIAw%3D%3D"
-            "RELEVANCE|MONTH|ALL" -> "EgIIBA%3D%3D"
-            "RELEVANCE|YEAR|ALL" -> "EgIIBQ%3D%3D"
-            // 길이
-            "RELEVANCE|ALL|SHORT" -> "EgIYAQ%3D%3D"
-            "RELEVANCE|ALL|MEDIUM" -> "EgIYAw%3D%3D"
-            "RELEVANCE|ALL|LONG" -> "EgIYAg%3D%3D"
-            // 업로드 날짜 + 길이
-            "RELEVANCE|WEEK|LONG" -> "EgIIAw%3D%3D"
-            // 기본 폴백
-            else -> "EgIQAQ%3D%3D"
+        val inner = java.io.ByteArrayOutputStream()
+        if (f.type == SearchFilter.Type.VIDEO) {
+            inner.write(0x08); inner.write(0x01)
         }
+        val dateCode = when (f.uploadDate) {
+            SearchFilter.UploadDate.HOUR -> 1
+            SearchFilter.UploadDate.TODAY -> 2
+            SearchFilter.UploadDate.WEEK -> 3
+            SearchFilter.UploadDate.MONTH -> 4
+            SearchFilter.UploadDate.YEAR -> 5
+            SearchFilter.UploadDate.ALL -> 0
+        }
+        if (dateCode > 0) {
+            inner.write(0x10); inner.write(dateCode)
+        }
+        val durCode = when (f.duration) {
+            SearchFilter.Duration.SHORT -> 1
+            SearchFilter.Duration.LONG -> 2
+            SearchFilter.Duration.MEDIUM -> 3
+            SearchFilter.Duration.ALL -> 0
+        }
+        if (durCode > 0) {
+            inner.write(0x18); inner.write(durCode)
+        }
+        val outer = java.io.ByteArrayOutputStream()
+        val sortCode = when (f.sort) {
+            SearchFilter.SortBy.RATING -> 1
+            SearchFilter.SortBy.UPLOAD_DATE -> 2
+            SearchFilter.SortBy.VIEW_COUNT -> 3
+            SearchFilter.SortBy.RELEVANCE -> 0
+        }
+        if (sortCode > 0) {
+            outer.write(0x08); outer.write(sortCode)
+        }
+        if (inner.size() > 0) {
+            val ib = inner.toByteArray()
+            outer.write(0x12); outer.write(ib.size); outer.write(ib)
+        }
+        if (outer.size() == 0) return ""
+        val b64 = android.util.Base64.encodeToString(outer.toByteArray(), android.util.Base64.NO_WRAP)
+        return java.net.URLEncoder.encode(b64, "UTF-8")
     }
-
     suspend fun searchMore(query: String, continuation: String): SearchPage = withContext(Dispatchers.IO) {
         try {
             val result = youTubeApiSearch(query, continuation)
@@ -389,11 +421,13 @@ object YouTubeSearch {
         if (obj == null) return ""
         val simple = obj.optString("simpleText")
         if (simple.isNotBlank()) return simple
-        return obj.optJSONArray("runs")
-            ?.optJSONObject(0)
-            ?.optString("text") ?: ""
+        val runs = obj.optJSONArray("runs") ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until runs.length()) {
+            sb.append(runs.optJSONObject(i)?.optString("text", "") ?: "")
+        }
+        return sb.toString()
     }
-
     private fun parseVideo(v: JSONObject): VideoItem? {
         val videoId = v.optString("videoId").takeIf { it.isNotEmpty() } ?: return null
         val title = extractText(v.optJSONObject("title"))

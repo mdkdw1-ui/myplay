@@ -159,6 +159,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     // ★ 재생 상태 리스너
+    private var lastErrorRetryKey = ""
+    private var errorRetryCount = 0
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             try {
@@ -182,6 +185,9 @@ class PlayerActivity : AppCompatActivity() {
             vdiag("state=$stateName pos=${p?.currentPosition} dur=${p?.duration} " +
                   "err=${p?.playerError?.errorCodeName} " +
                   "isPlaying=${p?.isPlaying} playWhenReady=${p?.playWhenReady}")
+            if (playbackState == Player.STATE_READY) {
+                errorRetryCount = 0
+            }
             if (playbackState == Player.STATE_ENDED) {
                 vdiag("★ ENDED → onVideoEnded() 호출")
                 onVideoEnded()
@@ -189,6 +195,28 @@ class PlayerActivity : AppCompatActivity() {
             if (playbackState == Player.STATE_READY ||
                 playbackState == Player.STATE_IDLE) {
                 try { progress.visibility = View.GONE } catch (_: Exception) {}
+            }
+        }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            val p = playerView.player
+            val pos = (p?.currentPosition ?: 0L).coerceAtLeast(0L)
+            val vid = currentVideoId
+            vdiag("onPlayerError: ${error.errorCodeName} vid=$vid pos=$pos retry=$errorRetryCount msg=${error.message}")
+            try { progress.visibility = View.GONE } catch (_: Exception) {}
+            val isLocal = !intent.getStringExtra("VIDEO_URI").isNullOrBlank()
+            if (isLocal || vid.isBlank() || vid.startsWith("local:")) return
+            if (lastErrorRetryKey != vid) {
+                lastErrorRetryKey = vid
+                errorRetryCount = 0
+            }
+            if (errorRetryCount < 1) {
+                errorRetryCount++
+                vdiag("★ 스트림 오류 자동 복구 재시도 ($vid @ ${pos}ms)")
+                Toast.makeText(this@PlayerActivity, "스트림 재연결 중...", Toast.LENGTH_SHORT).show()
+                extractAndPlay(vid, currentTitle, currentChannel, currentThumb, pos)
+            } else {
+                Toast.makeText(this@PlayerActivity, "재생 오류: ${error.errorCodeName}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1470,6 +1498,14 @@ private fun playNextRelated() {
     ) {
         vdiag("extractAndPlay: $videoId ($title)")
         resetZoom()
+        currentVideoId = videoId
+        if (title.isNotBlank()) currentTitle = title
+        if (channel.isNotBlank()) currentChannel = channel
+        if (thumb.isNotBlank()) currentThumb = thumb
+        if (lastErrorRetryKey != videoId) {
+            lastErrorRetryKey = videoId
+            errorRetryCount = 0
+        }
         progress.visibility = View.VISIBLE
 
         // 서버 병합 재생/로컬 추출 공통: 설명 및 챕터 로드

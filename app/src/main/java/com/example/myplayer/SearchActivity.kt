@@ -225,21 +225,24 @@ class SearchActivity : AppCompatActivity() {
         val token = nextContinuation ?: return
         loadingMore = true
         lifecycleScope.launch {
-            android.util.Log.d("Search", "loadMore: q=$lastQuery, token=${token.take(50)}")
-            val page = YouTubeSearch.searchMore(lastQuery, token)
-            nextContinuation = page.continuation
-            adapter.append(page.videos)
-            loadingMore = false
+            try {
+                android.util.Log.d("Search", "loadMore: q=$lastQuery, token=${token.take(50)}")
+                val page = YouTubeSearch.searchMore(lastQuery, token)
+                nextContinuation = page.continuation
+                adapter.append(page.videos)
 
-            // ★ 누적된 총 개수로 tvStatus 갱신 (20개 고정 버그 수정)
-            val totalCount = adapter.itemCount
-            val hasMore = nextContinuation != null
-            tvStatus.text = "${totalCount}개 (더: $hasMore)"
-            android.util.Log.d("Search",
-                "loadMore 완료: +${page.videos.size}개, 총 ${totalCount}개")
+                val totalCount = adapter.itemCount
+                val hasMore = nextContinuation != null
+                tvStatus.text = "${totalCount}개 (더: $hasMore)"
+                android.util.Log.d("Search", "loadMore 완료: +${page.videos.size}개, 총 ${totalCount}개")
+            } catch (e: Exception) {
+                android.util.Log.e("Search", "loadMore 실패: ${e.message}")
+                tvStatus.text = "추가 로드 실패"
+            } finally {
+                loadingMore = false
+            }
         }
     }
-
     private fun hideKeyboard() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(etQuery.windowToken, 0)

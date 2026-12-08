@@ -367,72 +367,115 @@ object MediaDownloader {
             return StreamResult(false, error = "서버 주소가 올바르지 않습니다")
         }
         var call: okhttp3.Call? = null
+        var knownTotal = -1L
+        var sum = 0L
+        var lastErr = StreamResult(false, error = "다운로드 실패")
         try {
             if (dest.exists()) dest.delete()
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $tok")
-                .header("Accept-Encoding", "identity")
-                .get().build()
-            call = client().newCall(req)
+            for (attempt in 1..3) {
+                currentCoroutineContext().ensureActive()
+                val resumeFrom = if (attempt > 1 && knownTotal > 0 && dest.exists() && dest.length() in 1 until knownTotal) {
+                    dest.length()
+                } else {
+                    0L
+                }
+                if (resumeFrom == 0L && dest.exists()) dest.delete()
+                val rb = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $tok")
+                    .header("Accept-Encoding", "identity")
+                if (resumeFrom > 0L) rb.header("Range", "bytes=$resumeFrom-")
+                call = client().newCall(rb.get().build())
 
-            val job = currentCoroutineContext()[Job]
-            job?.invokeOnCompletion { cause -> if (cause != null) call?.cancel() }
+                val job = currentCoroutineContext()[Job]
+                job?.invokeOnCompletion { cause -> if (cause != null) call?.cancel() }
 
-            val resp = call.execute()
-            if (!resp.isSuccessful) {
-                val snippet = try {
-                    resp.body?.string()?.take(200)?.replace("\n", " ") ?: ""
-                } catch (_: Exception) { "" }
-                resp.close()
-                return StreamResult(
-                    false, code = resp.code,
-                    error = if (snippet.isBlank()) "HTTP ${resp.code}" else "HTTP ${resp.code} · $snippet"
-                )
-            }
-
-            val body = resp.body ?: return StreamResult(false, error = "응답 본문 없음")
-            val total = body.contentLength()   // -1이면 미상
-            val input: InputStream = body.byteStream()
-
-            onState(State(phase, pctFrom, 0, total))
-
-            var sum = 0L
-            var lastPct = Int.MIN_VALUE
-            var lastReport = 0L
-            FileOutputStream(dest).use { out ->
-                val buf = ByteArray(128 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    out.write(buf, 0, read)
-                    sum += read
-                    val now = System.currentTimeMillis()
-                    if (total > 0) {
-                        val pct = (pctFrom + (sum * (pctTo - pctFrom) / total)).toInt().coerceIn(pctFrom, pctTo)
-                        if (pct != lastPct || now - lastReport > 500) {
-                            lastPct = pct
-                            lastReport = now
-                            onState(State(phase, pct, sum, total))
+                try {
+                    val resp = call.execute()
+                    if (!resp.isSuccessful) {
+                        val snippet = try {
+                            resp.body?.string()?.take(200)?.replace("\n", " ") ?: ""
+                        } catch (_: Exception) { "" }
+                        val code = resp.code
+                        resp.close()
+                        if (code == 401 || code == 403 || code == 404 || attempt == 3) {
+                            try { dest.delete() } catch (_: Exception) {}
+                            return StreamResult(false, code = code, error = if (snippet.isBlank()) "HTTP $code" else "HTTP $code · $snippet")
                         }
-                    } else if (now - lastReport > 400) {
-                        lastReport = now
-                        onState(State(phase, -1, sum, -1))
+                        lastErr = StreamResult(false, code = code, error = "HTTP $code")
+                        kotlinx.coroutines.delay(1000L * attempt)
+                        continue
                     }
+
+                    val body = resp.body ?: run {
+                        resp.close()
+                        return StreamResult(false, error = "응답 본문 없음")
+                    }
+                    val isPartial = resp.code == 206 && resumeFrom > 0L
+                    val respLen = body.contentLength()
+                    val total = if (isPartial && knownTotal > 0L) knownTotal else if (!isPartial && respLen > 0L) respLen else knownTotal
+                    if (total > 0L) knownTotal = total
+                    val appendMode = isPartial
+                    sum = if (appendMode) resumeFrom else 0L
+                    val input: InputStream = body.byteStream()
+
+                    val initPct = if (total > 0L) (pctFrom + (sum * (pctTo - pctFrom) / total)).toInt().coerceIn(pctFrom, pctTo) else pctFrom
+                    onState(State(phase, initPct, sum, total))
+
+                    var lastPct = Int.MIN_VALUE
+                    var lastReport = 0L
+                    FileOutputStream(dest, appendMode).use { out ->
+                        val buf = ByteArray(128 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                            sum += read
+                            val now = System.currentTimeMillis()
+                            if (total > 0L) {
+                                val pct = (pctFrom + (sum * (pctTo - pctFrom) / total)).toInt().coerceIn(pctFrom, pctTo)
+                                if (pct != lastPct || now - lastReport > 500) {
+                                    lastPct = pct
+                                    lastReport = now
+                                    onState(State(phase, pct, sum, total))
+                                }
+                            } else if (now - lastReport > 400) {
+                                lastReport = now
+                                onState(State(phase, -1, sum, -1))
+                            }
+                        }
+                    }
+                    try { input.close() } catch (_: Exception) {}
+                    resp.close()
+                    if (total > 0L && sum < total) {
+                        lastErr = StreamResult(false, sum, total, error = "전송이 중간에 끊겼습니다 (${sum}/${total})")
+                        if (attempt < 3) {
+                            kotlinx.coroutines.delay(1000L * attempt)
+                            continue
+                        }
+                        try { dest.delete() } catch (_: Exception) {}
+                        return lastErr
+                    }
+                    if (sum < 1024) {
+                        try { dest.delete() } catch (_: Exception) {}
+                        return StreamResult(false, sum, total, error = "서버가 빈 응답을 보냈습니다")
+                    }
+                    return StreamResult(true, sum, total)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastErr = StreamResult(false, sum, knownTotal, error = e.javaClass.simpleName + ": " + (e.message ?: ""))
+                    if (attempt < 3 && knownTotal > 0L && dest.exists() && dest.length() > 0L) {
+                        Log.w(TAG, "stream retry $attempt ($sum/$knownTotal): ${e.message}")
+                        kotlinx.coroutines.delay(1000L * attempt)
+                        continue
+                    }
+                    throw e
                 }
             }
-            try { input.close() } catch (_: Exception) {}
-            resp.close()
-            if (sum < 1024) {
-                dest.delete()
-                return StreamResult(false, sum, total, error = "서버가 빈 응답을 보냈습니다")
-            }
-            if (total > 0 && sum < total) {
-                dest.delete()
-                return StreamResult(false, sum, total, error = "전송이 중간에 끊겼습니다 (${sum}/${total})")
-            }
-            return StreamResult(true, sum, total)
+            try { dest.delete() } catch (_: Exception) {}
+            return lastErr
         } catch (e: kotlinx.coroutines.CancellationException) {
             try { dest.delete() } catch (_: Exception) {}
             throw e
@@ -442,7 +485,6 @@ object MediaDownloader {
             return StreamResult(false, error = e.javaClass.simpleName + ": " + (e.message ?: ""))
         }
     }
-
     private fun describe(what: String, r: StreamResult): String = when {
         r.code == 401 || r.code == 403 -> "서버 인증이 만료되었습니다 (설정에서 다시 연결해 주세요)"
         r.code == 502 || r.code == 503 -> "$what 실패: 서버가 유튜브 영상을 받아오지 못했습니다 (HTTP ${r.code})"
