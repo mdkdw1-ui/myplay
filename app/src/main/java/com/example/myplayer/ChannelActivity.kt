@@ -38,6 +38,8 @@ class ChannelActivity : AppCompatActivity() {
     private var channelName: String = ""
     private var channelAvatar: String = ""
     private var channelSubs: String = ""
+    private var isSearchMode = false
+    private var currentSearchResults: List<VideoItem> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,7 +116,7 @@ class ChannelActivity : AppCompatActivity() {
                 val lm = rv.layoutManager as GridLayoutManager
                 val lastVisible = lm.findLastVisibleItemPosition()
                 val total = adapter.itemCount
-                if (!loadingMore && nextContinuation != null && lastVisible >= total - 3) {
+                if (!isSearchMode && !loadingMore && nextContinuation != null && lastVisible >= total - 3) {
                     loadMore()
                 }
             }
@@ -138,6 +140,7 @@ class ChannelActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnPlayAll)?.setOnClickListener {
             playAll()
         }
+        setupChannelSearch()
 
         progress.visibility = View.VISIBLE
         tvStatus.visibility = View.VISIBLE
@@ -228,7 +231,7 @@ class ChannelActivity : AppCompatActivity() {
     }
 
     private fun playAll() {
-        val list = loadedVideos.toList()
+        val list = if (isSearchMode) currentSearchResults else loadedVideos.toList()
         if (list.isEmpty()) {
             Toast.makeText(this, "재생할 영상이 없습니다", Toast.LENGTH_SHORT).show()
             return
@@ -282,5 +285,101 @@ class ChannelActivity : AppCompatActivity() {
                 "loadMore 완료: 신규=${newVideos.size}개, 총=${loadedVideos.size}개, " +
                 "next=${page.continuation?.take(50)}")
         }
+    }
+
+    private fun setupChannelSearch() {
+        val et = findViewById<android.widget.EditText>(R.id.etChannelSearch) ?: return
+        val btn = findViewById<TextView>(R.id.btnChannelSearch) ?: return
+        val clear = findViewById<TextView>(R.id.btnChannelSearchClear) ?: return
+
+        et.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim().orEmpty()
+                clear.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+                if (q.isEmpty()) {
+                    isSearchMode = false
+                    currentSearchResults = emptyList()
+                    findViewById<TextView>(R.id.tvSectionTitle)?.text = "동영상"
+                    findViewById<TextView>(R.id.tvStatus)?.text = "${loadedVideos.size}개 (더: ${nextContinuation != null})"
+                    adapter.submit(loadedVideos.toList())
+                } else {
+                    isSearchMode = true
+                    val local = loadedVideos.filter { it.title.contains(q, ignoreCase = true) }
+                    currentSearchResults = local
+                    findViewById<TextView>(R.id.tvSectionTitle)?.text = "채널 내 검색"
+                    findViewById<TextView>(R.id.tvStatus)?.text = "불러온 영상 중 ${local.size}개 (검색 버튼으로 전체 탐색)"
+                    adapter.submit(local)
+                }
+            }
+        })
+
+        et.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                runChannelSearch(et.text.toString().trim())
+                true
+            } else false
+        }
+        btn.setOnClickListener { runChannelSearch(et.text.toString().trim()) }
+        clear.setOnClickListener { et.setText("") }
+    }
+
+    private fun runChannelSearch(query: String) {
+        if (query.isBlank()) return
+        val progress = findViewById<ProgressBar>(R.id.progress)
+        val tvStatus = findViewById<TextView>(R.id.tvStatus)
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(findViewById<View>(R.id.etChannelSearch)?.windowToken, 0)
+
+        isSearchMode = true
+        progress?.visibility = View.VISIBLE
+        tvStatus?.visibility = View.VISIBLE
+        tvStatus?.text = "'$query' 채널 내 검색 중..."
+
+        lifecycleScope.launch {
+            val merged = withContext(Dispatchers.IO) {
+                val seen = linkedSetOf<String>()
+                val out = mutableListOf<VideoItem>()
+                for (v in loadedVideos) {
+                    if (v.title.contains(query, ignoreCase = true) && seen.add(v.videoId)) out.add(v)
+                }
+                if (channelName.isNotBlank()) {
+                    val searchRes = try { YouTubeSearch.search("$channelName $query") } catch (_: Exception) { emptyList() }
+                    for (v in searchRes) {
+                        if (v.isPlaylist || v.videoId.isBlank()) continue
+                        if (isSameChannelName(v.channel, channelName) && seen.add(v.videoId)) out.add(v)
+                    }
+                }
+                var pages = 0
+                while (out.size < 15 && nextContinuation != null && pages < 4) {
+                    pages++
+                    val page = try { YouTubeChannel.fetchMore(nextContinuation!!) } catch (_: Exception) { break }
+                    nextContinuation = page.continuation
+                    val existing = loadedVideos.map { it.videoId }.toSet()
+                    val added = page.videos.filter { it.videoId !in existing }
+                    if (added.isNotEmpty()) loadedVideos.addAll(added)
+                    for (v in page.videos) {
+                        if (v.title.contains(query, ignoreCase = true) && seen.add(v.videoId)) out.add(v)
+                    }
+                }
+                out
+            }
+            progress?.visibility = View.GONE
+            if (!isSearchMode) return@launch
+            currentSearchResults = merged
+            findViewById<TextView>(R.id.tvSectionTitle)?.text = "채널 내 검색: \"$query\""
+            tvStatus?.text = if (merged.isEmpty()) "'$query' 검색 결과 없음" else "채널 내 검색 결과 ${merged.size}개"
+            adapter.submit(merged)
+        }
+    }
+
+    private fun isSameChannelName(a: String, b: String): Boolean {
+        fun norm(s: String) = s.lowercase()
+            .replace(" - topic", "").replace("official", "")
+            .replace(Regex("\s+"), "").trim()
+        val na = norm(a); val nb = norm(b)
+        if (na.isBlank() || nb.isBlank()) return false
+        return na == nb || (na.length >= 2 && nb.length >= 2 && (na.contains(nb) || nb.contains(na)))
     }
 }

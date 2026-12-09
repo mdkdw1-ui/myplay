@@ -32,7 +32,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bookmarkAdapter: HorizontalVideoAdapter
     private lateinit var downloadsAdapter: HorizontalVideoAdapter
     private val downloadsMap = mutableMapOf<String, DownloadEntity>()
-    private lateinit var trendingAdapter: HorizontalVideoAdapter
+    private var currentRecommended: List<VideoItem> = emptyList()
+    private var isLoadingRecommendations = false
     private lateinit var subAdapter: ChannelAdapter
     private lateinit var etHomeSearch: EditText
 
@@ -261,8 +262,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.tvDownloadsMore).setOnClickListener {
             startActivity(Intent(this, DownloadsActivity::class.java))
         }
-        findViewById<View>(R.id.tvTrendingMore).setOnClickListener {
-            loadTrending()
+        findViewById<View>(R.id.tvRelatedPlayAll).setOnClickListener { playRecommendedAll() }
+        findViewById<View>(R.id.tvRelatedSave).setOnClickListener { saveRecommendedPlaylist() }
+        findViewById<View>(R.id.tvRelatedRefresh).setOnClickListener {
+            Toast.makeText(this, "추천 플레이리스트 새로 만드는 중...", Toast.LENGTH_SHORT).show()
+            loadRecommended(forceRefresh = true)
         }
         findViewById<View>(R.id.tvClearSearches).setOnClickListener {
             AlertDialog.Builder(this)
@@ -288,7 +292,6 @@ class MainActivity : AppCompatActivity() {
         channelAdapter = ChannelAdapter(onClick = { c -> openChannel(c) })
         bookmarkAdapter = HorizontalVideoAdapter { v -> openPlayer(v) }
         downloadsAdapter = HorizontalVideoAdapter { v -> openDownloadItem(v) }
-        trendingAdapter = HorizontalVideoAdapter { v -> openPlayer(v) }
         subAdapter = ChannelAdapter(
             onClick = { c -> openChannel(c) },
             onLongClick = { c -> playChannelAll(c) }
@@ -318,10 +321,6 @@ class MainActivity : AppCompatActivity() {
             layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
             adapter = downloadsAdapter
         }
-        findViewById<RecyclerView>(R.id.rvTrending).apply {
-            layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
-            adapter = trendingAdapter
-        }
         findViewById<RecyclerView>(R.id.rvSubscriptions).apply {
             layoutManager = androidx.recyclerview.widget.GridLayoutManager(
                 this@MainActivity, 2,
@@ -334,7 +333,6 @@ class MainActivity : AppCompatActivity() {
         loadBookmarks()
         loadDownloads()
         loadSubscriptions()
-        loadTrending()
         loadHistory()
 
         // ★ 구독 알림 스케줄
@@ -495,22 +493,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadTrending() {
+    private fun playRecommendedAll() {
+        val list = currentRecommended
+        if (list.isEmpty()) { Toast.makeText(this, "추천 목록이 아직 없습니다", Toast.LENGTH_SHORT).show(); return }
+        PlaybackWarmup.cancelAndWarmNow(list.first().videoId)
+        QueueManager.clear(this)
+        for (v in list.drop(1)) QueueManager.add(this, HomeVideo(v.videoId, v.title, v.channel, v.thumbnail))
+        val first = list.first()
+        QueueManager.setCurrent(this, first.videoId)
+        startActivity(Intent(this, AudioPlayerActivity::class.java).apply {
+            putExtra("VIDEO_ID", first.videoId); putExtra("VIDEO_TITLE", first.title)
+            putExtra("VIDEO_CHANNEL", first.channel); putExtra("VIDEO_THUMB", first.thumbnail)
+            putExtra("FROM_PLAYLIST", true)
+        })
+    }
+
+    private fun saveRecommendedPlaylist() {
+        val list = currentRecommended
+        if (list.isEmpty()) { Toast.makeText(this, "저장할 추천 곡이 없습니다", Toast.LENGTH_SHORT).show(); return }
         lifecycleScope.launch {
-            val section = findViewById<View>(R.id.sectionTrending)
-            try {
-                val list = YouTubeTrending.fetch()
-                if (list.isEmpty()) {
-                    section.visibility = View.GONE
-                } else {
-                    section.visibility = View.VISIBLE
-                    trendingAdapter.submit(list.take(15).map {
-                        HomeVideo(it.videoId, it.title, it.channel, it.thumbnail)
-                    })
-                }
-            } catch (e: Exception) {
-                section.visibility = View.GONE
+            withContext(Dispatchers.IO) {
+                val dao = HistoryDatabase.get(applicationContext).savedPlaylistDao()
+                val dt = java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.KOREA).format(java.util.Date())
+                val pid = dao.insertPlaylist(SavedPlaylistEntity(name = "내 취향 추천 ($dt)", createdAt = System.currentTimeMillis(), itemCount = list.size))
+                list.forEachIndexed { idx, v -> dao.insertItem(SavedPlaylistItemEntity(playlistId = pid, videoId = v.videoId, title = v.title, channel = v.channel, thumbnail = v.thumbnail, position = idx)) }
             }
+            Toast.makeText(this@MainActivity, "내 플레이리스트에 저장했습니다 (${list.size}곡)", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -694,7 +702,7 @@ class MainActivity : AppCompatActivity() {
                     HomeVideo(it.videoId, it.title, it.channel, it.thumbnail)
                 })
 
-                loadRecommended(list)
+                loadRecommended(forceRefresh = false)
 
                 // ★ 상위 5개 서로 다른 채널로 다양화
                 val topChannels = list.map { it.channel }
@@ -707,49 +715,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun buildRecommendations(history: List<HistoryEntity>): List<VideoItem> =
-        withContext(Dispatchers.IO) {
-            val seeds = history.take(5)
-            val watchedIds = history.map { it.videoId }.toSet()
-            val channelWeight = history.map { it.channel }
-                .filter { it.isNotBlank() }
-                .groupingBy { it }.eachCount()
-            val scoreMap = mutableMapOf<String, Pair<VideoItem, Int>>()
-
-            for (seed in seeds) {
-                try {
-                    var related = YouTubeRelated.fetch(seed.videoId)
-                    if (related.size < 3) {
-                        val keyword = seed.title.split(" ")
-                            .filter { it.isNotBlank() }.take(4).joinToString(" ")
-                        if (keyword.isNotEmpty()) related = YouTubeSearch.search(keyword)
-                    }
-                    for (v in related) {
-                        if (v.videoId in watchedIds) continue
-                        if (v.videoId == seed.videoId) continue
-                        val existing = scoreMap[v.videoId]
-                        val bonus = (channelWeight[v.channel] ?: 0)
-                        val addScore = 1 + bonus
-                        scoreMap[v.videoId] = if (existing != null)
-                            existing.copy(second = existing.second + addScore)
-                        else Pair(v, addScore)
-                    }
-                } catch (e: Exception) { e.printStackTrace() }
-            }
-            scoreMap.values.sortedByDescending { it.second }.map { it.first }
-        }
-
-    private fun loadRecommended(history: List<HistoryEntity>) {
+    private fun loadRecommended(forceRefresh: Boolean = false) {
+        if (isLoadingRecommendations && !forceRefresh) return
+        isLoadingRecommendations = true
         lifecycleScope.launch {
-            val recs = buildRecommendations(history)
-            if (recs.isEmpty()) {
-                findViewById<View>(R.id.sectionRelated).visibility = View.GONE
-                return@launch
-            }
-            findViewById<View>(R.id.sectionRelated).visibility = View.VISIBLE
-            relatedAdapter.submit(recs.take(10).map {
-                HomeVideo(it.videoId, it.title, it.channel, it.thumbnail)
-            })
+            try {
+                val recs = LocalTasteRecommender.recommend(applicationContext, max = 15, forceRefresh = forceRefresh)
+                currentRecommended = recs
+                val sec = findViewById<View>(R.id.sectionRelated)
+                if (recs.isEmpty()) { sec.visibility = View.GONE; return@launch }
+                sec.visibility = View.VISIBLE
+                relatedAdapter.submit(recs.map { HomeVideo(it.videoId, it.title, it.channel, it.thumbnail) })
+            } finally { isLoadingRecommendations = false }
         }
     }
 

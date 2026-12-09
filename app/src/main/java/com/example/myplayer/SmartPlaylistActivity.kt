@@ -30,7 +30,7 @@ class SmartPlaylistActivity : AppCompatActivity() {
                 HistoryDatabase.get(applicationContext).historyDao().getAll().first()
             } catch (e: Exception) { emptyList() }
 
-            val lists = SmartPlaylistGenerator.generate(history)
+            val lists = SmartPlaylistGenerator.generateWithRecommendations(applicationContext, history)
             progress.visibility = View.GONE
 
             if (lists.isEmpty()) {
@@ -105,6 +105,23 @@ class SmartPlaylistActivity : AppCompatActivity() {
                     }
                 }
                 container.addView(playAll)
+                container.addView(com.google.android.material.button.MaterialButton(this@SmartPlaylistActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "💾 내 플레이리스트에 저장"; textSize = 12f
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { val m = (20 * resources.displayMetrics.density).toInt(); setMargins(m, (4 * resources.displayMetrics.density).toInt(), m, 0) }
+                    setOnClickListener {
+                        lifecycleScope.launch {
+                            val dao = HistoryDatabase.get(applicationContext).savedPlaylistDao()
+                            val dt = java.text.SimpleDateFormat("MM/dd", java.util.Locale.KOREA).format(java.util.Date())
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                val pid = dao.insertPlaylist(SavedPlaylistEntity(name = "${pl.name} ($dt)", createdAt = System.currentTimeMillis(), itemCount = pl.videos.size))
+                                pl.videos.forEachIndexed { idx, v -> dao.insertItem(SavedPlaylistItemEntity(playlistId = pid, videoId = v.videoId, title = v.title, channel = v.channel, thumbnail = v.thumbnail, position = idx)) }
+                            }
+                            android.widget.Toast.makeText(this@SmartPlaylistActivity, "저장 완료 (${pl.videos.size}곡)", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                })
             }
         }
     }

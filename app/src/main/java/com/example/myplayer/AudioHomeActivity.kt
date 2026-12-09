@@ -106,13 +106,11 @@ class AudioHomeActivity : AppCompatActivity() {
             }
         }
 
-        // 4) 인기 급상승 오디오 (YouTube 트렌딩에서 노래만)
+        // 4) 로컬 재생 기반 새 곡 추천 (InnerTube 제외, 안 들은 곡)
         try {
-            val trending = YouTubeTrending.fetch()
-            if (trending.isNotEmpty()) {
-                out.add(AudioPlaylist("🎧", "지금 인기 오디오", "${trending.size}곡", trending.take(20)))
-            }
-        } catch (e: Exception) { }
+            val recs = LocalTasteRecommender.recommend(applicationContext, max = 20)
+            if (recs.isNotEmpty()) out.add(0, AudioPlaylist("✨", "안 들어본 취향 추천", "${recs.size}곡 · 내 재생기록 기반", recs))
+        } catch (_: Exception) { }
 
         // 5) 내 취향 (여러 채널 섞기)
         val mixed = history
@@ -186,24 +184,36 @@ class AudioHomeActivity : AppCompatActivity() {
         }
         wrapper.addView(rv)
 
-        // ▶ 전체 재생 버튼
-        val playAll = com.google.android.material.button.MaterialButton(this).apply {
-            text = "▶ 전체 재생"
-            textSize = 12f
+        val btnRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            val m = (20 * resources.displayMetrics.density).toInt()
             layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                val m = (20 * resources.displayMetrics.density).toInt()
-                setMargins(m, (10 * resources.displayMetrics.density).toInt(), m, 0)
-            }
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(m, (10 * resources.displayMetrics.density).toInt(), m, 0) }
+        }
+        val playAll = com.google.android.material.button.MaterialButton(this).apply {
+            text = "▶ 전체 재생"; textSize = 12f
+            setOnClickListener { if (pl.videos.isNotEmpty()) playPlaylist(pl, null) }
+        }
+        val saveBtn = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "💾 플리 저장"; textSize = 12f
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (10 * resources.displayMetrics.density).toInt() }
             setOnClickListener {
-                if (pl.videos.isNotEmpty()) {
-                    playPlaylist(pl, null)
+                if (pl.videos.isEmpty()) return@setOnClickListener
+                lifecycleScope.launch {
+                    val dao = HistoryDatabase.get(applicationContext).savedPlaylistDao()
+                    val dt = java.text.SimpleDateFormat("MM/dd", java.util.Locale.KOREA).format(java.util.Date())
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val id = dao.insertPlaylist(SavedPlaylistEntity(name = "${pl.title} ($dt)", createdAt = System.currentTimeMillis(), itemCount = pl.videos.size))
+                        pl.videos.forEachIndexed { idx, v -> dao.insertItem(SavedPlaylistItemEntity(playlistId = id, videoId = v.videoId, title = v.title, channel = v.channel, thumbnail = v.thumbnail, position = idx)) }
+                    }
+                    Toast.makeText(this@AudioHomeActivity, "저장 완료: ${pl.title} (${pl.videos.size}곡)", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        wrapper.addView(playAll)
+        btnRow.addView(playAll); btnRow.addView(saveBtn); wrapper.addView(btnRow)
 
         return wrapper
     }

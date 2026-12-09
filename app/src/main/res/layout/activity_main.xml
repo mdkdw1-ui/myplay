@@ -262,15 +262,14 @@
                 app:spanCount="2" />
         </LinearLayout>
 
-        <!-- 🔥 인기 급상승 -->
+        <!-- ✨ 내 취향 추천 플레이리스트 -->
         <LinearLayout
-            android:id="@+id/sectionTrending"
+            android:id="@+id/sectionRelated"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:layout_marginTop="24dp"
             android:visibility="gone">
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -278,30 +277,48 @@
                 android:paddingStart="20dp"
                 android:paddingEnd="20dp"
                 android:gravity="center_vertical">
-
                 <TextView
+                    android:id="@+id/tvRelatedHeader"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="🔥 인기 급상승"
+                    android:text="✨ 내 취향 추천 플레이리스트"
                     android:textSize="15sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary" />
-
                 <TextView
-                    android:id="@+id/tvTrendingMore"
+                    android:id="@+id/tvRelatedPlayAll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="▶ 전체재생"
+                    android:textSize="12sp"
+                    android:textColor="@color/accent"
+                    android:padding="6dp"
+                    android:clickable="true"
+                    android:focusable="true" />
+                <TextView
+                    android:id="@+id/tvRelatedSave"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="💾 저장"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary"
+                    android:padding="6dp"
+                    android:clickable="true"
+                    android:focusable="true" />
+                <TextView
+                    android:id="@+id/tvRelatedRefresh"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="새로고침"
                     android:textSize="12sp"
-                    android:textColor="@color/accent"
-                    android:padding="4dp"
+                    android:textColor="@color/text_secondary"
+                    android:padding="6dp"
                     android:clickable="true"
                     android:focusable="true" />
             </LinearLayout>
-
             <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvTrending"
+                android:id="@+id/rvRelated"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -456,38 +473,6 @@
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvHistory"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
-                android:clipToPadding="false"
-                android:orientation="horizontal"
-                app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
-        </LinearLayout>
-
-        <!-- 당신을 위한 추천 -->
-        <LinearLayout
-            android:id="@+id/sectionRelated"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:layout_marginTop="24dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/tvRelatedHeader"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
-                android:text="당신을 위한 추천"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:textColor="@color/text_primary" />
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvRelated"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"

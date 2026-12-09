@@ -24,6 +24,16 @@ object SmartPlaylistGenerator {
      * 시청 기록 기반 자동 플레이리스트 생성
      * - 로컬 휴리스틱 (LLM 없이 빠르게)
      */
+    suspend fun generateWithRecommendations(context: Context, history: List<HistoryEntity>): List<SmartPlaylist> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<SmartPlaylist>()
+        try {
+            val recs = LocalTasteRecommender.recommend(context.applicationContext, max = 20)
+            if (recs.isNotEmpty()) out.add(SmartPlaylist("내 취향 새 곡 추천 (안 들은 곡)", "✨", recs))
+        } catch (e: Exception) { Log.e(TAG, "rec err", e) }
+        out.addAll(generate(history))
+        out
+    }
+
     suspend fun generate(history: List<HistoryEntity>): List<SmartPlaylist> =
         withContext(Dispatchers.IO) {
             if (history.isEmpty()) return@withContext emptyList()
