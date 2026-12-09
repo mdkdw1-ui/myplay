@@ -377,7 +377,7 @@ class ChannelActivity : AppCompatActivity() {
     private fun isSameChannelName(a: String, b: String): Boolean {
         fun norm(s: String) = s.lowercase()
             .replace(" - topic", "").replace("official", "")
-            .replace(Regex("\s+"), "").trim()
+            .replace(Regex("\\s+"), "").trim()
         val na = norm(a); val nb = norm(b)
         if (na.isBlank() || nb.isBlank()) return false
         return na == nb || (na.length >= 2 && nb.length >= 2 && (na.contains(nb) || nb.contains(na)))
