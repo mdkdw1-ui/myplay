@@ -91,6 +91,24 @@ object LocalTasteRecommender {
         resolved.take(max)
     }
 
+    enum class TrackLang { KR, EN, OTHER }
+
+    private fun detectTrackLang(artist: String, title: String, channel: String = ""): TrackLang {
+        val text = "$artist $title"
+        if (text.any { it in '\uAC00'..'\uD7AF' || it in '\u3130'..'\u318F' }) return TrackLang.KR
+        val otherScript = text.any { c ->
+            c in '\u3040'..'\u30FF' || c in '\u4E00'..'\u9FFF' ||
+            c in '\u0900'..'\u0D7F' || c in '\u0600'..'\u06FF' ||
+            c in '\u0400'..'\u04FF' || c in '\u0E00'..'\u0E7F'
+        }
+        if (otherScript) return TrackLang.OTHER
+        val lower = "$artist $title $channel".lowercase()
+        if (Regex("[àâæçéèêëîïôœùûüÿñãõß]").containsMatchIn(lower)) return TrackLang.OTHER
+        val foreignWord = Regex("\\b(amour|chanson|coeur|soleil|nuit|fleur|c'est|dans|pour|avec|vous|sans|dil|pyaar|ishq|tera|mera|mere|tum|kahani|mohabbat|zindagi|bollywood|sanam|corazon|amor|vida|quiero|siempre|noche|cancion|bailar|ciao|amore|bella|ti amo|liebe)\\b")
+        if (foreignWord.containsMatchIn(lower)) return TrackLang.OTHER
+        return TrackLang.EN
+    }
+
     private fun buildTopSeeds(
         history: List<HistoryEntity>,
         bookmarks: List<BookmarkEntity>,
@@ -168,7 +186,7 @@ object LocalTasteRecommender {
             }
         }
 
-        val grouped = candidateMap.values.sortedByDescending { it.score }
+        val grouped = candidateMap.values.sortedByDescending { c -> c.score + if (detectTrackLang(c.artist, c.title) == TrackLang.OTHER) -50.0 else 0.0 }
             .groupBy { normalizeText(it.artist) }.values.map { it.toMutableList() }.toMutableList()
         if (shuffle) grouped.shuffle()
 
@@ -275,7 +293,11 @@ object LocalTasteRecommender {
         val out = mutableListOf<VideoItem>()
         val usedIds = playedIds.toMutableSet()
         val usedKeys = playedKeys.toMutableSet()
-        val candidateList = if (shuffle) candidates.take(max + 10).shuffled() else candidates
+        val otherSeeds = seeds.count { detectTrackLang(it.artist, it.cleanTitle, it.channel) == TrackLang.OTHER }
+        val maxOther = if (otherSeeds >= maxOf(2, (seeds.size + 1) / 2)) max else 1
+        var otherCount = 0
+        val candidateList = (if (shuffle) candidates.take(max + 10).shuffled() else candidates)
+            .sortedBy { if (detectTrackLang(it.artist, it.title) == TrackLang.OTHER) 1 else 0 }
 
         for (chunk in candidateList.take(max + 12).chunked(5)) {
             if (out.size >= max) break
@@ -292,6 +314,11 @@ object LocalTasteRecommender {
                 if (v == null || v.videoId in usedIds) continue
                 val (vArt, vTitle) = extractArtistAndTitle(v.title, v.channel)
                 if (isAlreadyPlayedSong(vArt, vTitle, usedKeys)) continue
+                val lang = detectTrackLang(vArt.ifBlank { v.channel }, vTitle.ifBlank { v.title }, v.channel)
+                if (lang == TrackLang.OTHER) {
+                    if (otherCount >= maxOther) continue
+                    otherCount++
+                }
                 usedIds.add(v.videoId); addSongKeys(vArt, vTitle, usedKeys); out.add(v)
                 if (out.size >= max) break
             }
@@ -317,6 +344,11 @@ object LocalTasteRecommender {
                     if (COMPILATION_WORDS.any { lower.contains(it) }) continue
                     val (vArt, vTitle) = extractArtistAndTitle(v.title, v.channel)
                     if (isAlreadyPlayedSong(vArt, vTitle, usedKeys)) continue
+                    val lang = detectTrackLang(vArt.ifBlank { v.channel }, vTitle.ifBlank { v.title }, v.channel)
+                    if (lang == TrackLang.OTHER) {
+                        if (otherCount >= maxOther) continue
+                        otherCount++
+                    }
                     usedIds.add(v.videoId); addSongKeys(vArt, vTitle, usedKeys); out.add(v)
                 }
                 if (out.size >= max) break
@@ -442,7 +474,7 @@ object LocalTasteRecommender {
     private fun loadValidCache(context: Context, playedIds: Set<String>, playedKeys: Set<String>): List<VideoItem>? {
         val prefs = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
         if (System.currentTimeMillis() - prefs.getLong("cached_at", 0L) > CACHE_TTL_MS) return null
-        val raw = prefs.getString("items_json", null) ?: return null
+        val raw = prefs.getString("items_json_v2", null) ?: return null
         return try {
             val arr = JSONArray(raw); val list = mutableListOf<VideoItem>()
             for (i in 0 until arr.length()) {
@@ -467,7 +499,7 @@ object LocalTasteRecommender {
             val artArr = JSONArray(); artists.take(20).forEach { artArr.put(it) }
             context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE).edit()
                 .putLong("cached_at", System.currentTimeMillis())
-                .putString("items_json", arr.toString())
+                .putString("items_json_v2", arr.toString())
                 .putString("similar_artists_json", artArr.toString()).apply()
         } catch (_: Exception) {}
     }
