@@ -246,10 +246,6 @@ object YouTubeStream {
         return cached.result
     }
 
-    fun invalidateCache(videoId: String) {
-        synchronized(streamCache) { streamCache.remove(videoId) }
-    }
-
     private fun putCache(videoId: String, result: StreamResult) {
         streamCache[videoId] = CachedStream(result, System.currentTimeMillis())
         if (streamCache.size > 100) {
@@ -278,36 +274,10 @@ object YouTubeStream {
     /** ★ 오디오 모드 전용: muxed 대신 audio-only 스트림 우선 */
     suspend fun extractAudioOnly(videoId: String, skipHead: Boolean = false): StreamResult = withContext(Dispatchers.IO) {
         flog("A1 extractAudioOnly IO 진입: $videoId")
-        val cachedHit = synchronized(streamCache) { getCached(videoId) }
-        if (cachedHit != null) {
-            Log.d(TAG, "audio-only cache hit: $videoId")
-            return@withContext cachedHit
-        }
 
-        // 1순위: 폰 직접 InnerTube (IOS 0.5초, itag=140, 쿠키 불필요)
-        try {
-            val direct = withTimeoutOrNull(4500L) { InnerTubeExtractor.extract(videoId) }
-            if (direct != null && !direct.audioUrl.isNullOrBlank()) {
-                flog("OK phone-ios itag=${direct.audioItag} $videoId")
-                val r = StreamResult(
-                    videoUrl = null,
-                    audioUrl = direct.audioUrl,
-                    muxedUrl = null,
-                    title = direct.title,
-                    channelName = direct.channel,
-                    description = "",
-                    debug = "phone-ios OK itag=${direct.audioItag}\n" + direct.debug,
-                    audioUrlBest = direct.audioUrl
-                )
-                synchronized(streamCache) { putCache(videoId, r) }
-                return@withContext r
-            }
-            flogServer("phone-ios miss -> server fallback")
-        } catch (e: Exception) {
-            flogServer("phone-ios err -> server fallback: ${e.message}")
-        }
+        // (NewPipe POT 로직 제거됨 - 서버 API 우선 사용)
 
-        // 2순위: 서버 API (/media_audio_only)
+        // ★★★ 1순위: 서버 API (WARP+POT)
         val serverUrl = fetchAudioOnlyFromServer(videoId, skipHead = skipHead)
         if (!serverUrl.isNullOrBlank()) {
             val r = StreamResult(
@@ -317,14 +287,20 @@ object YouTubeStream {
                 title = "",
                 channelName = "",
                 description = "",
-                debug = "server-api fallback OK",
+                debug = "server-api OK",
                 audioUrlBest = serverUrl
             )
-            synchronized(streamCache) { putCache(videoId, r) }
+            putCache(videoId, r)
             return@withContext r
         }
+        flogServer("fallback to local extract")
 
+        getCached(videoId)?.let {
+            Log.d(TAG, "audio-only cache hit: $videoId")
+            return@withContext it
+        }
         flog("A2 extractAudioOnly → extract 호출: $videoId")
+
         val full = extract(videoId)
         flog("A3 extractAudioOnly ← extract 복귀: hasAny=${full.hasAny}")
         val audioUrl = full.audioUrlBest ?: full.audioUrl
@@ -335,7 +311,7 @@ object YouTubeStream {
                 audioUrl = audioUrl,
                 audioUrlBest = audioUrl
             )
-            synchronized(streamCache) { putCache(videoId, audioOnly) }
+            putCache(videoId, audioOnly)
             return@withContext audioOnly
         }
         full

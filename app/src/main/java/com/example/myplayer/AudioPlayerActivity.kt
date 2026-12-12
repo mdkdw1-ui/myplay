@@ -2701,8 +2701,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                             bgScope.launch {
                                 try {
                                     val token = getSharedPreferences("server_auth", MODE_PRIVATE).getString("jwt", "") ?: ""
-                                    YouTubeStream.invalidateCache(vid)
-                                    val mediaUrl = "${ServerConfig.get()}/media_audio_only?v=$vid&token=$token"
+                                    val mediaUrl = "${ServerConfig.get()}/media?v=$vid&token=$token"
                                     diag("폴백 URL: $mediaUrl")
                                     withContext(Dispatchers.Main) {
                                         val mi = androidx.media3.common.MediaItem.Builder()
