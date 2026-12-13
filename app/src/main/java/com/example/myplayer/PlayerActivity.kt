@@ -212,9 +212,30 @@ class PlayerActivity : AppCompatActivity() {
             }
             if (errorRetryCount < 1) {
                 errorRetryCount++
-                vdiag("★ 스트림 오류 자동 복구 재시도 ($vid @ ${pos}ms)")
-                Toast.makeText(this@PlayerActivity, "스트림 재연결 중...", Toast.LENGTH_SHORT).show()
-                extractAndPlay(vid, currentTitle, currentChannel, currentThumb, pos)
+                YouTubeStream.invalidateCache(vid)
+                val isDirectUrl = try {
+                    p?.currentMediaItem?.localConfiguration?.uri?.toString()
+                        ?.contains("googlevideo.com") == true
+                } catch (_: Exception) {
+                    false
+                }
+                if (isDirectUrl) {
+                    // 폰 IP 직접 URL이 재생 중 막힌 경우 → 서버 IP 병합 재생으로 갈아탄다
+                    vdiag("★ 직접 URL 오류 → 서버 병합 폴백 ($vid @ ${pos}ms)")
+                    Toast.makeText(this@PlayerActivity, "서버로 다시 연결 중...", Toast.LENGTH_SHORT).show()
+                    lifecycleScope.launch {
+                        if (playServerMerged(vid, currentTitle, currentChannel, currentThumb, pos)) {
+                            vdiag("서버 병합 폴백 성공")
+                        } else {
+                            vdiag("서버 병합 폴백 실패 → 재추출")
+                            extractAndPlay(vid, currentTitle, currentChannel, currentThumb, pos)
+                        }
+                    }
+                } else {
+                    vdiag("★ 스트림 오류 자동 복구 재시도 ($vid @ ${pos}ms)")
+                    Toast.makeText(this@PlayerActivity, "스트림 재연결 중...", Toast.LENGTH_SHORT).show()
+                    extractAndPlay(vid, currentTitle, currentChannel, currentThumb, pos)
+                }
             } else {
                 Toast.makeText(this@PlayerActivity, "재생 오류: ${error.errorCodeName}", Toast.LENGTH_SHORT).show()
             }
@@ -1554,15 +1575,8 @@ private fun playNextRelated() {
         }
 
         lifecycleScope.launch {
-            // (NewPipe 비디오 POT 로직 제거됨 - 서버 병합 재생 사용)
-            // ★★★ 1순위: 서버 프록시 병합 재생 (WARP 우회)
-            if (playServerMerged(videoId, title, channel, thumb, startPosMs)) {
-                vdiag("서버 병합 재생 성공")
-                progress.visibility = View.GONE
-                return@launch
-            }
-            vdiag("서버 병합 실패 → 로컬 extract")
-            vdiag("extract 시작: $videoId")
+            // ★★ 2026-12-13: 폰 IP 직접 추출이 1순위, 실패하면 서버 병합 폴백 ★★
+            vdiag("extract 시작: $videoId (폰 IP 우선)")
             val result = YouTubeStream.extract(videoId)
             vdiag("extract 완료: $videoId")
             vdiag("  muxed=${result.muxedUrl?.take(80)}")
@@ -1573,6 +1587,12 @@ private fun playNextRelated() {
             progress.visibility = View.GONE
 
             if (!result.hasAny) {
+                // ★★ 2순위: 서버 IP 폴백 (WARP video_only + audio_only 병합)
+                vdiag("폰 직접 추출 실패 → 서버 병합 폴백")
+                if (playServerMerged(videoId, title, channel, thumb, startPosMs)) {
+                    vdiag("서버 병합 재생 성공 (폴백)")
+                    return@launch
+                }
                 AlertDialog.Builder(this@PlayerActivity)
                     .setTitle("재생 실패")
                     .setMessage(result.debug)

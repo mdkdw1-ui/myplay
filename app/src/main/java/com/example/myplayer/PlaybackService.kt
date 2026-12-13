@@ -901,7 +901,8 @@ private fun nextTrack() {
                 return
             }
 
-            val result = YouTubeStream.extract(item.videoId)
+            // 오디오 경로이므로 폰 IP 우선 오디오 추출(→ 실패 시 서버 폴백)을 사용
+            val result = YouTubeStream.extractAudioOnly(item.videoId)
             val url = result.audioUrlBest
                 ?: result.audioUrl
                 ?: result.muxedUrl

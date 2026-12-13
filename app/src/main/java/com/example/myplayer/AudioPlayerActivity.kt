@@ -116,6 +116,8 @@ class AudioPlayerActivity : AppCompatActivity() {
     private var extractInProgress: Boolean = false
     private var playNextFailCount: Int = 0
     private var prefetchJob: kotlinx.coroutines.Job? = null
+    /** 서버 폴백을 이미 시도한 곡 (한 곡당 한 번만) */
+    private var serverFallbackVideo: String? = null
     private val prefetchedStreams = java.util.concurrent.ConcurrentHashMap<String, YouTubeStream.StreamResult>()
     private var lastRelatedCache: List<VideoItem> = emptyList()
     private var lastRelatedCacheTime: Long = 0L
@@ -645,6 +647,55 @@ if (currentChapters.isEmpty()) {
     private fun releaseWakeLock() {
         try { wakeLock?.let { if (it.isHeld) it.release() } } catch (e: Exception) { }
         wakeLock = null
+    }
+
+    /** 재생 중 IO 오류(403 포함) 판별 */
+    private fun isStreamIoError(error: androidx.media3.common.PlaybackException): Boolean =
+        when (error.errorCode) {
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> true
+            else -> false
+        }
+
+    /**
+     * 폰 IP 직접 URL이 재생 도중 실패하면 같은 위치에서 서버 IP 스트림으로 갈아탄다.
+     * (음악이 끊기지 않게)
+     */
+    private suspend fun switchToServerStream(videoId: String, posMs: Long) {
+        try {
+            YouTubeStream.invalidateCache(videoId)
+            val base = ServerConfig.get()
+            if (base.isBlank()) {
+                diag("서버 미설정 → 폴백 불가")
+                return
+            }
+            val token = getSharedPreferences("server_auth", MODE_PRIVATE).getString("jwt", "") ?: ""
+            val url = "$base/media_audio_only?v=$videoId&token=$token"
+            diag("서버 폴백 URL: ${url.take(120)}")
+            withContext(Dispatchers.Main) {
+                val meta = androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(currentTitle)
+                    .setArtist(currentArtist.ifBlank { currentChannel })
+                    .setAlbumTitle(currentChannel)
+                    .setArtworkUri(android.net.Uri.parse(currentThumb))
+                    .build()
+                val mi = androidx.media3.common.MediaItem.Builder()
+                    .setUri(url)
+                    .setMediaId(videoId)
+                    .setMediaMetadata(meta)
+                    .build()
+                mediaController?.setMediaItem(mi)
+                if (posMs > 0L) mediaController?.seekTo(posMs)
+                mediaController?.prepare()
+                mediaController?.playWhenReady = true
+            }
+            diag("서버 폴백 재생 시작 (pos=${posMs}ms)")
+        } catch (e: Exception) {
+            diag("서버 폴백 실패: ${e.message}")
+        }
     }
 
     /** ★ 큐는 안 건드리고 다음 곡 스트림만 캐시 */
@@ -2687,43 +2738,33 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 diag("❌ onPlayerError: ${error.errorCodeName} - ${error.message?.take(100)}")
-                try {
-                    val curItem = mediaController?.currentMediaItem
-                    val curUrl = curItem?.localConfiguration?.uri?.toString() ?: "(null)"
-                    diag("❌ ERR ${error.errorCodeName}: ${error.message?.take(80)}")
-                    diag("   url=${curUrl.take(80)}")
+                val curUrl = try {
+                    mediaController?.currentMediaItem?.localConfiguration?.uri?.toString() ?: ""
+                } catch (_: Exception) { "" }
+                diag("   url=${curUrl.take(90)}")
 
-                    // ★ stream_direct 403 에러 시 /media 캐시로 폴백
-                    if (curUrl.contains("googlevideo.com") && error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
-                        diag("⚠️ stream_direct 403 → /media 캐시로 폴백")
-                        val vid = currentVideoId
-                        if (vid.isNotBlank()) {
-                            bgScope.launch {
-                                try {
-                                    val token = getSharedPreferences("server_auth", MODE_PRIVATE).getString("jwt", "") ?: ""
-                                    val mediaUrl = "${ServerConfig.get()}/media?v=$vid&token=$token"
-                                    diag("폴백 URL: $mediaUrl")
-                                    withContext(Dispatchers.Main) {
-                                        val mi = androidx.media3.common.MediaItem.Builder()
-                                            .setUri(mediaUrl)
-                                            .setMediaId(vid)
-                                            .build()
-                                        mediaController?.setMediaItem(mi)
-                                        mediaController?.prepare()
-                                        mediaController?.playWhenReady = true
-                                    }
-                                } catch (e: Exception) {
-                                    diag("폴백 실패: ${e.message}")
-                                }
-                            }
-                        }
+                // ★★ 폰 IP 직접 URL이 재생 중 막힐 때(예: 1MB 지점 403) → 서버 IP 폴백으로 이어 재생
+                if (curUrl.contains("googlevideo.com") && isStreamIoError(error)) {
+                    val vid = currentVideoId
+                    if (vid.isNotBlank() && serverFallbackVideo != vid) {
+                        serverFallbackVideo = vid
+                        val pos = try { mediaController?.currentPosition ?: 0L } catch (_: Exception) { 0L }
+                        diag("⚠️ 폰 직접 URL 실패(${error.errorCodeName}) → 서버 폴백 (pos=${pos}ms)")
+                        bgScope.launch { switchToServerStream(vid, pos) }
                         return
                     }
-                } catch (_: Exception) {}
-                
+                    diag("⚠️ 서버 폴백도 실패 → 다음 곡")
+                }
+
                 val mc = mediaController
                 if (mc != null && mc.hasNextMediaItem()) {
                     mc.seekToNextMediaItem()
+                } else {
+                    val vid = currentVideoId
+                    bgScope.launch {
+                        delay(300)
+                        trySkipToNextInQueue(vid)
+                    }
                 }
             }
 
@@ -2749,6 +2790,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                 currentChannel = newChannel
                 currentThumb = newThumb
                 currentArtist = ""
+                serverFallbackVideo = null
                 isShowingChapterTitle = false
                 currentSubtitleUrl = pref?.getString("current_subtitle_url", "") ?: ""
 

@@ -254,6 +254,11 @@ object YouTubeStream {
         }
     }
 
+    /** 재생 중 실패한 곡의 캐시를 지운다 (서버 폴백으로 교체하기 위함) */
+    fun invalidateCache(videoId: String) {
+        synchronized(streamCache) { streamCache.remove(videoId) }
+    }
+
     data class StreamResult(
         val videoUrl: String?,
         val audioUrl: String?,
@@ -271,13 +276,104 @@ object YouTubeStream {
             get() = muxedUrl != null || videoUrl != null || audioUrl != null
     }
 
-    /** ★ 오디오 모드 전용: muxed 대신 audio-only 스트림 우선 */
+    // ─────────────────────────────────────────
+    // 재생 경로 정책 (2026-12-13)
+    //   1순위: 폰(기기) IP에서 InnerTube 직접 추출
+    //          → 0바이트 + 1MB 이후 Range 검증을 통과한 URL만 사용 (1MB 403 캡 회피)
+    //   2순위: 서버 IP 폴백 (/media_audio_only, /media_urls) — 실패/타임아웃 즉시
+    //   재생 도중 403은 플레이어 에러 핸들러가 서버 URL로 이어 재생한다
+    // ─────────────────────────────────────────
+    private const val PREFS_PLAYBACK = "playback_prefs"
+    private const val KEY_PHONE_FIRST = "phone_first"
+
+    /** 첫 곡 지연을 키우지 않도록 폰 시도 예산을 짧게 둔다 */
+    private const val PHONE_AUDIO_BUDGET_MS = 3500L
+    private const val PHONE_VIDEO_BUDGET_MS = 3000L
+
+    @Volatile private var phoneCooldownUntil = 0L
+    @Volatile private var phoneFailStreak = 0
+
+    fun phoneFirstEnabled(): Boolean = try {
+        MyApp.instance.getSharedPreferences(PREFS_PLAYBACK, android.content.Context.MODE_PRIVATE)
+            .getBoolean(KEY_PHONE_FIRST, true)
+    } catch (_: Exception) {
+        true
+    }
+
+    fun phoneAttemptAllowed(): Boolean =
+        phoneFirstEnabled() && System.currentTimeMillis() >= phoneCooldownUntil
+
+    private fun notePhoneSuccess() {
+        phoneFailStreak = 0
+        phoneCooldownUntil = 0L
+    }
+
+    private fun notePhoneFailure(hard: Boolean) {
+        phoneFailStreak++
+        val now = System.currentTimeMillis()
+        if (hard) {
+            // 폰 IP가 봇으로 찍힌 경우: 매 곡마다 3초씩 버리지 않도록 잠시 쉰다
+            phoneCooldownUntil = now + 5 * 60_000L
+            flog("phone-first cooldown 5m (bot flag)")
+        } else if (phoneFailStreak >= 3) {
+            phoneCooldownUntil = now + 3 * 60_000L
+            flog("phone-first cooldown 3m (연속 실패 $phoneFailStreak)")
+        }
+    }
+
+    /** 폰 IP 직접 추출(오디오). 검증까지 통과한 결과만 돌려준다. */
+    private suspend fun phoneAudio(videoId: String, budgetMs: Long): StreamResult? {
+        if (!phoneAttemptAllowed()) {
+            flog("phone-first skip (cooldown)")
+            return null
+        }
+        val t0 = System.currentTimeMillis()
+        val d = try {
+            InnerTubeExtractor.extract(videoId, budgetMs)
+        } catch (e: Exception) {
+            flog("phoneAudio err: ${e.message?.take(80)}")
+            null
+        }
+        val ms = System.currentTimeMillis() - t0
+        if (d != null && d.hasAny) {
+            val url = d.audioUrl ?: d.muxedUrl
+            if (!url.isNullOrBlank()) {
+                notePhoneSuccess()
+                flog("phone-first OK ${d.client} itag=${d.audioItag} ${ms}ms")
+                return StreamResult(
+                    videoUrl = null,
+                    audioUrl = url,
+                    muxedUrl = null,
+                    title = d.title,
+                    channelName = d.channel,
+                    description = "",
+                    debug = "phone-first OK ${d.client} ${ms}ms\n${d.debug}",
+                    audioUrlBest = url
+                )
+            }
+        }
+        notePhoneFailure(d?.debug?.contains("HARD_FAIL") == true)
+        flog("phone-first FAIL ${ms}ms ${d?.debug?.take(200)}")
+        return null
+    }
+
+    /** ★ 오디오 모드 전용: 폰 IP 우선 → 서버 IP 폴백 */
     suspend fun extractAudioOnly(videoId: String, skipHead: Boolean = false): StreamResult = withContext(Dispatchers.IO) {
-        flog("A1 extractAudioOnly IO 진입: $videoId")
+        flog("A1 extractAudioOnly 진입: $videoId")
 
-        // (NewPipe POT 로직 제거됨 - 서버 API 우선 사용)
+        getCached(videoId)?.let {
+            flog("A0 cache hit: $videoId")
+            return@withContext it
+        }
 
-        // ★★★ 1순위: 서버 API (WARP+POT)
+        // ★★★ 1순위: 폰 IP 직접 추출
+        phoneAudio(videoId, PHONE_AUDIO_BUDGET_MS)?.let { r ->
+            putCache(videoId, r)
+            return@withContext r
+        }
+
+        // ★★★ 2순위: 서버 IP 폴백 (실패/타임아웃/403이면 지체 없이)
+        flogServer("phone-first 실패 → 서버 폴백: $videoId")
         val serverUrl = fetchAudioOnlyFromServer(videoId, skipHead = skipHead)
         if (!serverUrl.isNullOrBlank()) {
             val r = StreamResult(
@@ -287,43 +383,19 @@ object YouTubeStream {
                 title = "",
                 channelName = "",
                 description = "",
-                debug = "server-api OK",
+                debug = "server fallback OK",
                 audioUrlBest = serverUrl
             )
             putCache(videoId, r)
             return@withContext r
         }
-        flogServer("fallback to local extract")
 
-        getCached(videoId)?.let {
-            Log.d(TAG, "audio-only cache hit: $videoId")
-            return@withContext it
-        }
-        flog("A2 extractAudioOnly → extract 호출: $videoId")
-
-        val full = extract(videoId)
-        flog("A3 extractAudioOnly ← extract 복귀: hasAny=${full.hasAny}")
-        val audioUrl = full.audioUrlBest ?: full.audioUrl
-        if (audioUrl != null) {
-            val audioOnly = full.copy(
-                muxedUrl = null,
-                videoUrl = null,
-                audioUrl = audioUrl,
-                audioUrlBest = audioUrl
-            )
-            putCache(videoId, audioOnly)
-            return@withContext audioOnly
-        }
-        full
+        flog("A9 phone+server 모두 실패: $videoId")
+        StreamResult(null, null, null, "", "", "", "phone+server 실패")
     }
 
     /**
-     * ★ 최적화된 스트림 추출
-     * 1) Piped 우선 (1~2초, 360p muxed)
-     * 2) Invidious (실패 예상, 1.5초 타임아웃)
-     * 3) NewPipe 폴백 (5~18초, 고화질 muxed)
-     *
-     * Piped의 itag=18 muxed를 최우선으로 쓰고, 실패하면 NewPipe로.
+     * 영상 경로: 1) 폰 IP 직접 추출(검증 통과) → 2) 서버 /media_urls(video_only+audio_only) 폴백
      */
     suspend fun extract(videoId: String): StreamResult = withContext(Dispatchers.IO) {
         flog("B1 extract IO 진입: $videoId")
@@ -332,93 +404,59 @@ object YouTubeStream {
             return@withContext it
         }
 
-        val sb = StringBuilder()
-        sb.append("extract with InnerTube priority\n")
-
-        // ★★★ 1순위: InnerTube (ydpy 방식) - 직접 googlevideo URL
-        try {
-            flog("B2 InnerTube 호출 직전: $videoId")
-            val innerTube = InnerTubeExtractor.extract(videoId)
-            flog("B3 InnerTube 복귀: hasAny=${innerTube.hasAny}")
-            flog("B3-debug: ${innerTube.debug.take(1200)}")
-            if (!innerTube.hasAny &&
-                (innerTube.debug.contains("HARD_FAIL:") ||
-                 innerTube.debug.contains("LOGIN_REQUIRED") ||
-                 innerTube.debug.contains("UNPLAYABLE"))) {
-                flog("⚡ hard-fail 감지 → 폴백 스킵")
+        // ★ 1순위: 폰 IP 직접 추출
+        if (phoneAttemptAllowed()) {
+            val d = try {
+                InnerTubeExtractor.extract(videoId, PHONE_VIDEO_BUDGET_MS)
+            } catch (e: Exception) {
+                flog("extract phone err: ${e.message?.take(80)}")
+                null
+            }
+            if (d != null && d.hasAny) {
+                notePhoneSuccess()
+                val qualities = d.videoStreams
+                    .map { VideoQuality("${it.height}p", it.height, it.url, it.isVideoOnly) }
+                    .distinctBy { it.label }
+                    .sortedByDescending { it.height }
                 val r = StreamResult(
-                    videoUrl = null, audioUrl = null, muxedUrl = null,
-                    title = "", channelName = "", description = "",
-                    debug = innerTube.debug
+                    videoUrl = d.videoStreams.firstOrNull { it.isVideoOnly }?.url,
+                    audioUrl = d.audioUrl,
+                    muxedUrl = d.muxedUrl,
+                    title = d.title,
+                    channelName = d.channel,
+                    description = "",
+                    debug = "phone-first OK ${d.client}\n${d.debug}",
+                    qualities = qualities,
+                    audioUrlBest = d.audioUrl ?: d.muxedUrl
                 )
+                flog("extract phone-first OK ${d.client}")
                 putCache(videoId, r)
                 return@withContext r
             }
-            if (innerTube.hasAny) {
-                sb.append("→ InnerTube OK (itag=${innerTube.audioItag})\n")
-                Log.d(TAG, "InnerTube 성공: audio=${innerTube.audioUrl?.take(50)}")
-                val result = StreamResult(
-                    videoUrl = null,
-                    audioUrl = innerTube.audioUrl,
-                    muxedUrl = innerTube.muxedUrl,
-                    title = innerTube.title,
-                    channelName = innerTube.channel,
-                    description = "",
-                    debug = sb.toString(),
-                    audioUrlBest = innerTube.audioUrl
-                )
-                putCache(videoId, result)
-                return@withContext result
-            }
-            sb.append("InnerTube 실패 → fallback\n")
-        } catch (e: Exception) {
-            sb.append("InnerTube err: ${e.message?.take(60)}\n")
+            notePhoneFailure(d?.debug?.contains("HARD_FAIL") == true)
+            flog("extract phone-first FAIL → 서버 폴백")
         }
 
-        // ★ 2순위: NewPipe (기존)
-        val result = coroutineScope {
-            val pipedDeferred = async<StreamResult?>(Dispatchers.IO) {
-                // ★ Piped 완전 skip (8개 서버 timeout 방지)
-                null
-            }
-            // ★ Invidious 현재 완전 다운 → skip (타입 명시)
-            val invDeferred: kotlinx.coroutines.Deferred<StreamResult?> =
-                kotlinx.coroutines.CompletableDeferred(null)
-            // ★ 진단용: NewPipe 폴백 임시 비활성화
-            val npDeferred: kotlinx.coroutines.Deferred<StreamResult?> =
-                kotlinx.coroutines.CompletableDeferred(null)
-
-            // ★ Piped 우선 (빠름)
-            val piped = pipedDeferred.await()
-            if (piped != null && piped.hasAny) {
-                sb.append("→ piped fast path\n")
-                return@coroutineScope piped
-            }
-
-            // ★ Invidious 폴백 (지금 실패 상태, 빠른 실패)
-            val inv = invDeferred.await()
-            if (inv != null && inv.hasAny) {
-                sb.append("→ inv fallback\n")
-                return@coroutineScope inv
-            }
-
-            // ★ NewPipe 최후 폴백 (18초)
-            val np = npDeferred.await()
-            if (np != null && np.hasAny) {
-                sb.append("→ np fallback (slow)\n")
-                return@coroutineScope np
-            }
-
-            null
+        // ★ 2순위: 서버 폴백 (영상: video_only + audio_only 병합용 URL)
+        val (videoUrl, audioUrl) = fetchBothUrls(videoId)
+        if (!videoUrl.isNullOrBlank() && !audioUrl.isNullOrBlank()) {
+            val r = StreamResult(
+                videoUrl = videoUrl,
+                audioUrl = audioUrl,
+                muxedUrl = null,
+                title = "",
+                channelName = "",
+                description = "",
+                debug = "server fallback (/media_urls)",
+                audioUrlBest = audioUrl
+            )
+            putCache(videoId, r)
+            return@withContext r
         }
 
-        if (result != null && result.hasAny) {
-            putCache(videoId, result)
-            return@withContext result
-        }
-
-        sb.append("모든 소스 실패\n")
-        StreamResult(null, null, null, "", "", "", sb.toString())
+        // 실패는 캐시하지 않는다 (일시적 봇 차단이 30분 캐시로 굳지 않도록)
+        flog("extract 모두 실패: $videoId")
+        StreamResult(null, null, null, "", "", "", "phone+server 실패")
     }
 
     // ─────────────────────────────────────────
