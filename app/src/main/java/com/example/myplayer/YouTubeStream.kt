@@ -270,7 +270,9 @@ object YouTubeStream {
         val subtitles: List<SubtitleTrack> = emptyList(),
         val qualities: List<VideoQuality> = emptyList(),
         val audioUrlBest: String? = null,
-        val isLive: Boolean = false
+        val isLive: Boolean = false,
+        /** 서버 IP 폴백으로 받은 URL이면 true — 쿨다운이 풀리면 폰 URL로 교체를 시도한다 */
+        val isServerFallback: Boolean = false
     ) {
         val hasAny: Boolean
             get() = muxedUrl != null || videoUrl != null || audioUrl != null
@@ -287,8 +289,16 @@ object YouTubeStream {
     private const val KEY_PHONE_FIRST = "phone_first"
 
     /** 첫 곡 지연을 키우지 않도록 폰 시도 예산을 짧게 둔다 */
-    private const val PHONE_AUDIO_BUDGET_MS = 3500L
-    private const val PHONE_VIDEO_BUDGET_MS = 3000L
+    private const val PHONE_AUDIO_BUDGET_MS = 3000L
+    private const val PHONE_VIDEO_BUDGET_MS = 2600L
+
+    /** 서버 폴백 캐시를 더 빠른 폰 URL로 바꿔볼 때 쓰는 짧은 예산 */
+    private const val PHONE_REFRESH_BUDGET_MS = 2000L
+
+    /** 봇 판정/연속 실패 시 폰 시도를 쉬는 시간 — 한 번 막혔다고 길게 묶지 않는다 */
+    private const val BOT_COOLDOWN_MS = 60_000L
+    private const val FAIL_COOLDOWN_MS = 60_000L
+    private const val FAIL_STREAK_FOR_COOLDOWN = 3
 
     @Volatile private var phoneCooldownUntil = 0L
     @Volatile private var phoneFailStreak = 0
@@ -312,24 +322,37 @@ object YouTubeStream {
         phoneFailStreak++
         val now = System.currentTimeMillis()
         if (hard) {
-            // 폰 IP가 봇으로 찍힌 경우: 매 곡마다 3초씩 버리지 않도록 잠시 쉰다
-            phoneCooldownUntil = now + 5 * 60_000L
-            flog("phone-first cooldown 5m (bot flag)")
-        } else if (phoneFailStreak >= 3) {
-            phoneCooldownUntil = now + 3 * 60_000L
-            flog("phone-first cooldown 3m (연속 실패 $phoneFailStreak)")
+            // 모든 클라이언트가 봇 판정을 받았을 때만 60초 쉰다 (예전 5분은 너무 길었다)
+            phoneCooldownUntil = now + BOT_COOLDOWN_MS
+            flog("phone-first cooldown 60s (전 클라이언트 봇 판정, streak=$phoneFailStreak)")
+        } else if (phoneFailStreak >= FAIL_STREAK_FOR_COOLDOWN) {
+            phoneCooldownUntil = now + FAIL_COOLDOWN_MS
+            flog("phone-first cooldown 60s (연속 실패 $phoneFailStreak)")
+        } else {
+            flog("phone-first 실패 $phoneFailStreak/$FAIL_STREAK_FOR_COOLDOWN — 쿨다운 없음")
         }
     }
+
+    /** 남은 쿨다운(초) — 로그용 */
+    private fun cooldownLeftSec(): Long =
+        ((phoneCooldownUntil - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+
+    /** 캐시된 결과가 서버 폴백 URL인지 (true면 쿨다운이 풀렸을 때 폰 추출로 교체 시도) */
+    fun isServerFallback(videoId: String): Boolean =
+        getCached(videoId)?.isServerFallback == true
 
     /** 폰 IP 직접 추출(오디오). 검증까지 통과한 결과만 돌려준다. */
     private suspend fun phoneAudio(videoId: String, budgetMs: Long): StreamResult? {
         if (!phoneAttemptAllowed()) {
-            flog("phone-first skip (cooldown)")
+            flog("phone-first skip (cooldown ${cooldownLeftSec()}s)")
             return null
         }
         val t0 = System.currentTimeMillis()
+        // 예산을 넘겨 클라이언트 사다리를 오래 붙잡지 않도록 하드 타임아웃을 건다
         val d = try {
-            InnerTubeExtractor.extract(videoId, budgetMs)
+            withTimeoutOrNull(budgetMs + 500L) {
+                InnerTubeExtractor.extract(videoId, budgetMs)
+            }
         } catch (e: Exception) {
             flog("phoneAudio err: ${e.message?.take(80)}")
             null
@@ -352,8 +375,13 @@ object YouTubeStream {
                 )
             }
         }
-        notePhoneFailure(d?.debug?.contains("HARD_FAIL") == true)
-        flog("phone-first FAIL ${ms}ms ${d?.debug?.take(200)}")
+        if (d == null) {
+            notePhoneFailure(false)
+            flog("phone-first FAIL ${ms}ms (timeout \u2264${budgetMs + 500}ms)")
+            return null
+        }
+        notePhoneFailure(d.blocked)
+        flog("phone-first FAIL ${ms}ms blocked=${d.blocked} :: ${d.debug.lineSequence().firstOrNull()?.take(180)}")
         return null
     }
 
@@ -361,9 +389,20 @@ object YouTubeStream {
     suspend fun extractAudioOnly(videoId: String, skipHead: Boolean = false): StreamResult = withContext(Dispatchers.IO) {
         flog("A1 extractAudioOnly 진입: $videoId")
 
-        getCached(videoId)?.let {
+        getCached(videoId)?.let { cached ->
+            // 쿨다운 중에 prefetch된 서버 폴백 URL은, 지금 폰 시도가 가능하면 폰 URL로 교체를 시도한다
+            if (cached.isServerFallback && phoneAttemptAllowed()) {
+                flog("A0 cache=server fallback → 폰 재시도: $videoId")
+                phoneAudio(videoId, PHONE_REFRESH_BUDGET_MS)?.let { r ->
+                    putCache(videoId, r)
+                    flog("A0 폰 URL로 교체: ${r.debug.lineSequence().firstOrNull()?.take(120)}")
+                    return@withContext r
+                }
+                flog("A0 폰 재시도 실패 → 서버 캐시 유지: $videoId")
+                return@withContext cached
+            }
             flog("A0 cache hit: $videoId")
-            return@withContext it
+            return@withContext cached
         }
 
         // ★★★ 1순위: 폰 IP 직접 추출
@@ -384,7 +423,8 @@ object YouTubeStream {
                 channelName = "",
                 description = "",
                 debug = "server fallback OK",
-                audioUrlBest = serverUrl
+                audioUrlBest = serverUrl,
+                isServerFallback = true
             )
             putCache(videoId, r)
             return@withContext r
@@ -394,48 +434,78 @@ object YouTubeStream {
         StreamResult(null, null, null, "", "", "", "phone+server 실패")
     }
 
+    /** 폰 IP 직접 추출(영상). 검증까지 통과한 결과만 돌려준다. */
+    private suspend fun phoneVideo(videoId: String, budgetMs: Long): StreamResult? {
+        if (!phoneAttemptAllowed()) {
+            flog("phone-first(video) skip (cooldown ${cooldownLeftSec()}s)")
+            return null
+        }
+        val t0 = System.currentTimeMillis()
+        val d = try {
+            withTimeoutOrNull(budgetMs + 500L) {
+                InnerTubeExtractor.extract(videoId, budgetMs)
+            }
+        } catch (e: Exception) {
+            flog("phoneVideo err: ${e.message?.take(80)}")
+            null
+        }
+        val ms = System.currentTimeMillis() - t0
+        if (d != null && d.hasAny) {
+            notePhoneSuccess()
+            val qualities = d.videoStreams
+                .map { VideoQuality("${it.height}p", it.height, it.url, it.isVideoOnly) }
+                .distinctBy { it.label }
+                .sortedByDescending { it.height }
+            flog("extract phone-first OK ${d.client} itag=${d.audioItag} ${ms}ms")
+            return StreamResult(
+                videoUrl = d.videoStreams.firstOrNull { it.isVideoOnly }?.url,
+                audioUrl = d.audioUrl,
+                muxedUrl = d.muxedUrl,
+                title = d.title,
+                channelName = d.channel,
+                description = "",
+                debug = "phone-first OK ${d.client} ${ms}ms\n${d.debug}",
+                qualities = qualities,
+                audioUrlBest = d.audioUrl ?: d.muxedUrl
+            )
+        }
+        if (d == null) {
+            notePhoneFailure(false)
+            flog("extract phone-first FAIL ${ms}ms (timeout \u2264${budgetMs + 500}ms)")
+        } else {
+            notePhoneFailure(d.blocked)
+            flog("extract phone-first FAIL ${ms}ms blocked=${d.blocked} :: ${d.debug.lineSequence().firstOrNull()?.take(160)}")
+        }
+        return null
+    }
+
     /**
      * 영상 경로: 1) 폰 IP 직접 추출(검증 통과) → 2) 서버 /media_urls(video_only+audio_only) 폴백
      */
     suspend fun extract(videoId: String): StreamResult = withContext(Dispatchers.IO) {
         flog("B1 extract IO 진입: $videoId")
-        getCached(videoId)?.let {
+        val cached = getCached(videoId)
+        if (cached != null) {
+            // 쿨다운 중에 받은 서버 폴백 캐시는, 지금 폰 시도가 가능하면 더 빠른 폰 URL로 교체 시도
+            if (cached.isServerFallback && phoneAttemptAllowed()) {
+                flog("B0 cache=server fallback → 폰 재시도: $videoId")
+                phoneVideo(videoId, PHONE_REFRESH_BUDGET_MS)?.let { r ->
+                    putCache(videoId, r)
+                    return@withContext r
+                }
+                flog("B0 폰 재시도 실패 → 서버 캐시 유지: $videoId")
+                return@withContext cached
+            }
             Log.d(TAG, "cache hit: $videoId")
-            return@withContext it
+            return@withContext cached
         }
 
         // ★ 1순위: 폰 IP 직접 추출
-        if (phoneAttemptAllowed()) {
-            val d = try {
-                InnerTubeExtractor.extract(videoId, PHONE_VIDEO_BUDGET_MS)
-            } catch (e: Exception) {
-                flog("extract phone err: ${e.message?.take(80)}")
-                null
-            }
-            if (d != null && d.hasAny) {
-                notePhoneSuccess()
-                val qualities = d.videoStreams
-                    .map { VideoQuality("${it.height}p", it.height, it.url, it.isVideoOnly) }
-                    .distinctBy { it.label }
-                    .sortedByDescending { it.height }
-                val r = StreamResult(
-                    videoUrl = d.videoStreams.firstOrNull { it.isVideoOnly }?.url,
-                    audioUrl = d.audioUrl,
-                    muxedUrl = d.muxedUrl,
-                    title = d.title,
-                    channelName = d.channel,
-                    description = "",
-                    debug = "phone-first OK ${d.client}\n${d.debug}",
-                    qualities = qualities,
-                    audioUrlBest = d.audioUrl ?: d.muxedUrl
-                )
-                flog("extract phone-first OK ${d.client}")
-                putCache(videoId, r)
-                return@withContext r
-            }
-            notePhoneFailure(d?.debug?.contains("HARD_FAIL") == true)
-            flog("extract phone-first FAIL → 서버 폴백")
+        phoneVideo(videoId, PHONE_VIDEO_BUDGET_MS)?.let { r ->
+            putCache(videoId, r)
+            return@withContext r
         }
+        flog("extract → 서버 폴백")
 
         // ★ 2순위: 서버 폴백 (영상: video_only + audio_only 병합용 URL)
         val (videoUrl, audioUrl) = fetchBothUrls(videoId)
@@ -448,7 +518,8 @@ object YouTubeStream {
                 channelName = "",
                 description = "",
                 debug = "server fallback (/media_urls)",
-                audioUrlBest = audioUrl
+                audioUrlBest = audioUrl,
+                isServerFallback = true
             )
             putCache(videoId, r)
             return@withContext r

@@ -119,6 +119,20 @@ class AudioPlayerActivity : AppCompatActivity() {
     /** 서버 폴백을 이미 시도한 곡 (한 곡당 한 번만) */
     private var serverFallbackVideo: String? = null
     private val prefetchedStreams = java.util.concurrent.ConcurrentHashMap<String, YouTubeStream.StreamResult>()
+
+    /**
+     * prefetch 캐시를 꺼낸다. 쿨다운 중에 prefetch된 "서버 폴백" URL인데 지금은 폰 시도가
+     * 가능하면 그 URL을 버리고 폰 IP 추출로 넘긴다(더 빠른 URL로 교체).
+     * 폰 시도가 실패하면 extractAudioOnly가 같은 서버 폴백 캐시를 그대로 돌려준다.
+     */
+    private fun takePrefetch(videoId: String): YouTubeStream.StreamResult? {
+        val cached = prefetchedStreams.remove(videoId) ?: return null
+        if (cached.isServerFallback && YouTubeStream.phoneAttemptAllowed()) {
+            diag("prefetch=server fallback → 폰 추출 재시도: $videoId")
+            return null
+        }
+        return cached
+    }
     private var lastRelatedCache: List<VideoItem> = emptyList()
     private var lastRelatedCacheTime: Long = 0L
     private var lastPlayNextFailMs: Long = 0L
@@ -2021,7 +2035,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
         }
 
         // ★★★ prefetch 캐시 히트 시 즉시 재생 (extract 스킵) ★★★
-        val cached = prefetchedStreams.remove(videoId)
+        val cached = takePrefetch(videoId)
         diag("loadAudio 캐시 확인: videoId=$videoId, cached=${cached != null}, cacheSize=${prefetchedStreams.size + (if (cached != null) 1 else 0)}")
         if (cached != null) {
             diag("  cached.hasAny=${cached.hasAny}, muxed=${cached.muxedUrl?.take(50)}")
@@ -2363,7 +2377,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
 
             diag("⏩ extractAudioOnly 진입: $videoId (cacheSize=${prefetchedStreams.size})")
             extractInProgress = true
-            val prefetched = prefetchedStreams.remove(videoId)
+            val prefetched = takePrefetch(videoId)
             val result = if (prefetched != null) {
                 diag("prefetch hit: $videoId")
                 prefetched
