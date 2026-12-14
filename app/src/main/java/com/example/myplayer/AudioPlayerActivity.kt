@@ -742,7 +742,12 @@ if (currentChapters.isEmpty()) {
             diag("prefetchRadio5 skip: player state=${mc?.playbackState}")
             return
         }
-        if (videoIds.isEmpty()) return
+        val validIds = videoIds.filter { it.isNotBlank() && !it.startsWith("local:") }.take(5)
+        if (validIds.isEmpty()) return
+        if (YouTubeStream.phoneAttemptAllowed()) {
+            diag("prefetchRadio5 skip: phone-first active")
+            return
+        }
         bgScope.launch(Dispatchers.IO) {
             val token = try {
                 MyApp.instance.getSharedPreferences("server_auth", android.content.Context.MODE_PRIVATE)
@@ -753,7 +758,7 @@ if (currentChapters.isEmpty()) {
                 .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                 .build()
             kotlinx.coroutines.coroutineScope {
-                videoIds.take(5).forEach { vid ->
+                validIds.forEach { vid ->
                     launch {
                         try {
                             val url = "${ServerConfig.get()}/media_audio_only?v=$vid&token=$token"

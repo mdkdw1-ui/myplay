@@ -23,7 +23,11 @@ object PlaybackWarmup {
         if (!warmedIds.add(id)) return
 
         scope.launch {
-            requestServerWarm(id, dl = 0)
+            if (YouTubeStream.phoneAttemptAllowed()) {
+                extractLocalAudio(id)
+            } else {
+                requestServerWarm(id, dl = 0)
+            }
         }
     }
 
@@ -41,7 +45,11 @@ object PlaybackWarmup {
         lastWarmId.set(id)
 
         scope.launch {
-            requestServerWarm(id, dl = 1)
+            if (YouTubeStream.phoneAttemptAllowed()) {
+                if (!extractLocalAudio(id)) requestServerWarm(id, dl = 1)
+            } else {
+                requestServerWarm(id, dl = 1)
+            }
         }
     }
 
@@ -78,10 +86,11 @@ object PlaybackWarmup {
         }
     }
 
-    private suspend fun extractLocalAudio(id: String) {
-        try {
-            YouTubeStream.extractAudioOnly(id)
+    private suspend fun extractLocalAudio(id: String): Boolean {
+        return try {
+            YouTubeStream.extract(id).hasAny
         } catch (_: Exception) {
+            false
         }
     }
 }
