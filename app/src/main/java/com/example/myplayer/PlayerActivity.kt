@@ -1612,14 +1612,7 @@ private fun playNextRelated() {
             (findViewById<TextView>(R.id.tvChannel)).text = finalChannel
 
             // ★★★ [수정] 서버 /metadata에서 설명란 가져오기 ★★★
-            var fetchedDesc = ""
-            try {
-                val (desc, _) = YouTubeStream.fetchMetadata(videoId)
-                fetchedDesc = desc
-                vdiag("fetchMetadata: ${desc.take(100)}")
-            } catch (e: Exception) {
-                vdiag("fetchMetadata err: ${e.message}")
-            }
+            val fetchedDesc = ""
 
             val descText = if (result.description.isNotBlank()) {
                 try {

@@ -44,6 +44,8 @@ object InnerTubeExtractor {
         "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip"
     private const val UA_ANDROID =
         "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US) gzip"
+    private const val UA_IOS_PRODUCER =
+        "com.google.android.apps.youtube.producer/0.10 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X; en_US)"
     private const val UA_IOS =
         "com.google.ios.youtube/21.03.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"
     private const val UA_MWEB =
@@ -110,6 +112,7 @@ object InnerTubeExtractor {
     // 순위: 봇 판정에 가장 강하고 서명 해독이 필요 없는 순서
     // MWEB는 2026-12-13 실측에서 항상 UNPLAYABLE이라 사다리에서 뺐다(실패 시 시간만 쓴다).
     private val CLIENTS = listOf(
+        ClientInfo("IOS_PRODUCER", "0.10", UA_IOS_PRODUCER, "92"),
         ClientInfo("ANDROID_VR", "1.62.27", UA_VR, "28", keyless = true),
         ClientInfo("ANDROID", "20.10.38", UA_ANDROID, "3"),
         ClientInfo("IOS", "21.03.4", UA_IOS, "5", keyless = true)
@@ -307,6 +310,12 @@ object InnerTubeExtractor {
                         put("deviceMake", "samsung")
                         put("deviceModel", "SM-S918N")
                     }
+                    "IOS_PRODUCER" -> {
+                        put("osName", "iOS")
+                        put("osVersion", "17.5.1.21F90")
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "iPhone16,2")
+                    }
                     "IOS" -> {
                         put("osName", "iPhone")
                         put("osVersion", "18.3.2.22D82")
@@ -322,7 +331,7 @@ object InnerTubeExtractor {
 
             // 쿠키는 일부러 넣지 않는다: 로그인 세션과 비인증 클라이언트 신원이 섞이면
             // googlevideo URL이 1MB에서 403이 되는 원인이 된다(2026-12-12 실패 사례).
-            val visitor = if (client.name == "ANDROID_VR") "" else getVisitorData()
+            val visitor = if (client.name == "ANDROID_VR" || client.name == "IOS_PRODUCER") "" else getVisitorData()
             if (visitor.isNotBlank()) clientContext.put("visitorData", visitor)
 
             val body = JSONObject().apply {
