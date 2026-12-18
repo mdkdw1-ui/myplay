@@ -1137,7 +1137,7 @@ if (currentChapters.isEmpty()) {
                 // ★ 서버 캐시 우선 조회
                 val cachedChapters = ServerChapterApi.getCached(this@AudioPlayerActivity, videoId)
                 if (cachedChapters != null) {
-                    currentChapters = cachedChapters.map { Chapter(it.startMs, it.title) }
+                    currentChapters = cachedChapters.mapIndexed { idx, it -> Chapter(it.startMs, it.title.ifBlank { "구간 ${idx + 1}" }) }
                     startChapterWatcher()
                     diag("서버 캐시 챕터 적용: ${cachedChapters.size}개")
                     val arr = org.json.JSONArray()
@@ -1418,26 +1418,25 @@ if (chapters.isNotEmpty()) {
             if (currentVideoId != videoId) { diag("곡 바뀜 → skip"); return@launch }
             val server = result.chapters
             val serverTitles = result.titles
-            val titles = if (serverTitles.size == server.size && serverTitles.all { it.isNotBlank() }) {
-                diag("서버 titles 사용: ${serverTitles.size}개")
-                serverTitles
-            } else {
+            val hasAnyServerTitle = serverTitles.any { it.isNotBlank() } || server.any { it.title.isNotBlank() }
+            val groqTitles = if (!hasAnyServerTitle && desc.isNotBlank()) {
                 diag("Groq retitle 호출 (서버 titles 없음)")
-                val groqTitles = if (desc.isNotBlank()) {
-                    val candidates = server
-    .map { it.title }
-    .filter { it.isNotBlank() }
-    .filter { !it.startsWith("구간") }
-    .filter { !it.contains("Unknown Artist") }
-    .filter { !it.contains("Various Artists") }
-GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }, dur / 1000, candidates)
-                } else emptyList()
-                if (groqTitles.isNotEmpty()) ServerChapterApi.saveTitles(this@AudioPlayerActivity, videoId, groqTitles)
-                groqTitles
+                val candidates = server
+                    .map { it.title }
+                    .filter { it.isNotBlank() }
+                    .filter { !it.startsWith("구간") }
+                    .filter { !it.contains("Unknown Artist") }
+                    .filter { !it.contains("Various Artists") }
+                GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }, dur / 1000, candidates)
+            } else {
+                emptyList()
             }
-            diag("titles: ${titles.size}곡 (예: ${titles.take(3).joinToString(" | ").ifBlank { "-" }})")
+            if (groqTitles.isNotEmpty()) ServerChapterApi.saveTitles(this@AudioPlayerActivity, videoId, groqTitles)
             val merged = server.mapIndexed { idx, s ->
-                val title = titles.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: "구간 ${idx + 1}"
+                val title = serverTitles.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                    ?: s.title.takeIf { it.isNotBlank() }
+                    ?: groqTitles.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                    ?: "구간 ${idx + 1}"
                 Chapter(s.startMs, title)
             }.distinctBy { it.startMs }
             runOnUiThread {
@@ -1485,6 +1484,28 @@ GroqChapterExtractor.retitleSegments(desc, server.map { it.startMs to it.endMs }
     private fun showChapterBottomSheet() {
         try {
             if (currentChapters.isEmpty()) {
+                val vid = currentVideoId
+                if (vid.isNotBlank() && !vid.startsWith("local:")) {
+                    android.widget.Toast.makeText(this, "서버 챕터 확인 중...", android.widget.Toast.LENGTH_SHORT).show()
+                    bgScope.launch {
+                        val cached = ServerChapterApi.getCached(this@AudioPlayerActivity, vid)
+                        if (cached != null && cached.size >= 2 && currentVideoId == vid) {
+                            val mapped = cached.mapIndexed { idx, it ->
+                                Chapter(it.startMs, it.title.ifBlank { "구간 ${idx + 1}" })
+                            }.distinctBy { it.startMs }
+                            runOnUiThread {
+                                currentChapters = mapped
+                                startChapterWatcher()
+                                showChapterBottomSheet()
+                            }
+                        } else {
+                            runOnUiThread {
+                                android.widget.Toast.makeText(this@AudioPlayerActivity, "챕터가 없습니다", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    return
+                }
                 android.widget.Toast.makeText(this, "챕터가 없습니다", android.widget.Toast.LENGTH_SHORT).show()
                 return
             }

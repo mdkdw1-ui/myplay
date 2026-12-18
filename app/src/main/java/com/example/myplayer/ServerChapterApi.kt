@@ -121,7 +121,7 @@ object ServerChapterApi {
                 Log.w(TAG, "cache hit but result fetch failed")
                 return@withContext null
             }
-            repeat(90) { i ->
+            repeat(240) { i ->
                 val statusResp = http("${ServerConfig.get()}/chapters/status?jobId=$jobId", "GET", null, token)
                 if (statusResp == null) { delay(5_000L); return@repeat }
                 val st = JSONObject(statusResp).optString("status", "")
@@ -144,6 +144,10 @@ object ServerChapterApi {
                     "failed", "canceled", "cancelled" -> { Log.w(TAG, "server $st"); return@withContext null }
                 }
                 delay(10_000L)
+            }
+            val cached = getCached(ctx, videoId)
+            if (cached != null && cached.size >= 2) {
+                return@withContext AnalyzeResult(cached, cached.map { it.title })
             }
             null
         } catch (e: Exception) { Log.e(TAG, "analyze err", e); null }
