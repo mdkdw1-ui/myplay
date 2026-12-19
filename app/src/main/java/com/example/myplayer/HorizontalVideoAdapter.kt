@@ -54,7 +54,7 @@ class HorizontalVideoAdapter(
         }
         holder.title.text = item.title
         holder.channel.text = item.channel
-        Glide.with(holder.thumb).load(item.thumbnail).placeholder(R.color.bg_elevated).error(R.color.bg_elevated).into(holder.thumb)
+        ThumbnailHelper.loadThumb(holder.thumb, item.thumbnail, item.videoId)
         holder.itemView.setOnClickListener { onClick(item) }
     }
 

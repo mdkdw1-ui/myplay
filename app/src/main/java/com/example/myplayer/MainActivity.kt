@@ -536,8 +536,9 @@ class MainActivity : AppCompatActivity() {
                         section.visibility = View.GONE
                     } else {
                         section.visibility = View.VISIBLE
+                        launch(Dispatchers.IO) { ThumbnailHelper.healDownloads(applicationContext, list) }
                         downloadsAdapter.submit(list.take(10).map {
-                            HomeVideo(it.videoId, it.title, it.channel, it.thumbnail)
+                            HomeVideo(it.videoId, it.title, it.channel, ThumbnailHelper.bestModelForHome(it))
                         })
                     }
                 }
@@ -559,6 +560,7 @@ class MainActivity : AppCompatActivity() {
                     putExtra("FILE_URI", android.net.Uri.fromFile(f).toString())
                     putExtra("VIDEO_TITLE", item.title)
                     putExtra("VIDEO_CHANNEL", item.channel)
+                    putExtra("VIDEO_THUMB", ThumbnailHelper.resolveForSave(item.thumbnail, item.videoId))
                     putExtra("FROM_PLAYLIST", true)
                     putExtra("LOCAL_MODE", true)
                 })
@@ -567,7 +569,7 @@ class MainActivity : AppCompatActivity() {
                     putExtra("VIDEO_URI", android.net.Uri.fromFile(f).toString())
                     putExtra("VIDEO_TITLE", item.title)
                     putExtra("VIDEO_CHANNEL", item.channel)
-                    putExtra("VIDEO_THUMB", item.thumbnail)
+                    putExtra("VIDEO_THUMB", ThumbnailHelper.resolveForSave(item.thumbnail, item.videoId))
                 })
             }
         } else {

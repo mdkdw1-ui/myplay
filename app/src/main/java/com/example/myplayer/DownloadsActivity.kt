@@ -38,6 +38,7 @@ class DownloadsActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             HistoryDatabase.get(applicationContext).downloadDao().getAll().collect { list ->
+                launch(Dispatchers.IO) { ThumbnailHelper.healDownloads(applicationContext, list) }
                 adapter.submit(list)
                 emptyBox.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
                 recycler.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
@@ -72,15 +73,16 @@ class DownloadsActivity : AppCompatActivity() {
             withContext(Dispatchers.IO) {
                 for (e in result.items) {
                     try {
-                        dao.insert(e)
+                        val fixed = e.copy(thumbnail = ThumbnailHelper.resolveForSave(e.thumbnail, e.videoId))
+                        dao.insert(fixed)
                         // 유튜브 메타 조회 시도
                         try {
                             val v = YouTubeStream.extract(e.videoId)
                             if (v.title.isNotBlank()) {
-                                dao.insert(e.copy(
+                                dao.insert(fixed.copy(
                                     title = v.title,
                                     channel = v.channelName,
-                                    thumbnail = "https://i.ytimg.com/vi/${e.videoId}/hqdefault.jpg"
+                                    thumbnail = ThumbnailHelper.resolveForSave(fixed.thumbnail, e.videoId)
                                 ))
                             }
                         } catch (_: Exception) {}
@@ -191,7 +193,7 @@ class DownloadsActivity : AppCompatActivity() {
                             putExtra("FILE_URI", Uri.fromFile(f).toString())
                             putExtra("VIDEO_TITLE", item.title)
                             putExtra("VIDEO_CHANNEL", item.channel)
-                            putExtra("VIDEO_THUMB", item.thumbnail)
+                            putExtra("VIDEO_THUMB", ThumbnailHelper.resolveForSave(item.thumbnail, item.videoId))
                             putExtra("FROM_PLAYLIST", true)
                             putExtra("LOCAL_MODE", true)
                             putExtra("PLAY_DOWNLOAD_QUEUE", true)  // ★ 다운로드 큐 모드
@@ -208,7 +210,7 @@ class DownloadsActivity : AppCompatActivity() {
                 putExtra("VIDEO_URI", Uri.fromFile(f).toString())
                 putExtra("VIDEO_TITLE", item.title)
                 putExtra("VIDEO_CHANNEL", item.channel)
-                putExtra("VIDEO_THUMB", item.thumbnail)
+                putExtra("VIDEO_THUMB", ThumbnailHelper.resolveForSave(item.thumbnail, item.videoId))
             }
             startActivity(intent)
         }

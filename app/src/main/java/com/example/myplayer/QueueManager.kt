@@ -111,7 +111,7 @@ object QueueManager {
                 videoId = id,
                 title = download.title,
                 channel = download.channel,
-                thumbnail = download.thumbnail
+                thumbnail = ThumbnailHelper.resolveForSave(download.thumbnail, download.videoId)
             )
         )
         save(ctx, list)

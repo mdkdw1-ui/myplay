@@ -37,8 +37,13 @@ class DownloadsAdapter(
         holder.duration.text = "${sizeMb}MB"
         holder.progressTrack.visibility = View.GONE
 
-        if (item.thumbnail.isNotBlank())
-            Glide.with(holder.thumb).load(item.thumbnail).into(holder.thumb)
+        ThumbnailHelper.loadThumb(
+            holder.thumb,
+            item.thumbnail,
+            item.videoId,
+            item.filePath,
+            item.isAudioOnly
+        )
 
         holder.btnRelated.text = "⋯"
 

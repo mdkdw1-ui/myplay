@@ -26,4 +26,7 @@ interface DownloadDao {
 
     @Query("SELECT * FROM downloads")
     suspend fun getAllOnce(): List<DownloadEntity>
+
+    @Query("UPDATE downloads SET thumbnail = :thumbnail WHERE videoId = :videoId")
+    suspend fun updateThumbnail(videoId: String, thumbnail: String)
 }

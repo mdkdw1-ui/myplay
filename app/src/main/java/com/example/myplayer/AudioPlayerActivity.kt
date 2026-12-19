@@ -344,7 +344,7 @@ class AudioPlayerActivity : AppCompatActivity() {
         currentVideoId = intent.getStringExtra("VIDEO_ID") ?: ""
         currentTitle = intent.getStringExtra("VIDEO_TITLE") ?: ""
         currentChannel = intent.getStringExtra("VIDEO_CHANNEL") ?: ""
-        currentThumb = intent.getStringExtra("VIDEO_THUMB") ?: ""
+        currentThumb = ThumbnailHelper.resolveForSave(intent.getStringExtra("VIDEO_THUMB"), currentVideoId)
 
         // ★★ Activity 재생성 시 상태 복원 (로컬/YouTube 구분)
         val fromLocalIntent = intent.getBooleanExtra("LOCAL_MODE", false)
@@ -2921,6 +2921,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                                     putExtra("FILE_URI", android.net.Uri.fromFile(file).toString())
                                     putExtra("VIDEO_TITLE", next.title)
                                     putExtra("VIDEO_CHANNEL", next.channel)
+                                    putExtra("VIDEO_THUMB", ThumbnailHelper.resolveForSave(next.thumbnail, next.videoId))
                                     putExtra("FROM_PLAYLIST", true)
                                     putExtra("LOCAL_MODE", true)
                                 })
@@ -3553,7 +3554,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
         val newVideoId = intent.getStringExtra("VIDEO_ID") ?: return
         val newTitle = intent.getStringExtra("VIDEO_TITLE") ?: ""
         val newChannel = intent.getStringExtra("VIDEO_CHANNEL") ?: ""
-        val newThumb = intent.getStringExtra("VIDEO_THUMB") ?: ""
+        val newThumb = ThumbnailHelper.resolveForSave(intent.getStringExtra("VIDEO_THUMB"), newVideoId)
         val newLocalMode = intent.getBooleanExtra("LOCAL_MODE", false)
         diag("onNewIntent: newVideoId=$newVideoId localMode=$newLocalMode")
 
