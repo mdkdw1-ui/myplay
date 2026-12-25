@@ -46,19 +46,17 @@
             <!-- ★ MyPlayer 텍스트 (그라디에이션은 Kotlin에서 적용) -->
             <TextView
                 android:id="@+id/tvMyPlayerTitle"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="MyPlayer"
                 android:textSize="26sp"
                 android:textStyle="bold"
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:textColor="#FFFFFF" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
 
             <!-- ★ 우측 아이콘 4개 (봇 감지 + 3개 메뉴) -->
             <TextView
