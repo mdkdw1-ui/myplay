@@ -79,47 +79,55 @@
                 android:id="@+id/btnLangKo"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:layout_weight="1"
                 android:text="한국어"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="13sp"
                 app:strokeColor="#FFFFFF" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnLangEn"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:text="English"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="13sp"
                 app:strokeColor="#FFFFFF" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnLangJa"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:text="日本語"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="13sp"
                 app:strokeColor="#FFFFFF" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnClear"
                 style="@style/Widget.MaterialComponents.Button.TextButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:text="🗑"
-                android:textColor="#AAAAAA"
-                android:textSize="14sp" />
+                android:textColor="@color/text_secondary"
+                android:textSize="16sp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

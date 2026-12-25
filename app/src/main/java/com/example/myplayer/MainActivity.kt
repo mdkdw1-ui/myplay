@@ -632,9 +632,10 @@ class MainActivity : AppCompatActivity() {
                 text = q
                 textSize = 13f
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
-                setBackgroundResource(R.drawable.bg_search_input)
-                val p = (14 * resources.displayMetrics.density).toInt()
-                setPadding(p, p / 2, p, p / 2)
+                setBackgroundResource(R.drawable.bg_chip)
+                minHeight = (40 * resources.displayMetrics.density).toInt()
+                val p = (16 * resources.displayMetrics.density).toInt()
+                setPadding(p, 0, p, 0)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT

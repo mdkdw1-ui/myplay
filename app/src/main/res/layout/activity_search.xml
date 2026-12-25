@@ -62,61 +62,30 @@
 
             <TextView
                 android:id="@+id/chipType"
+                style="@style/FilterChip"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:text="유형 ▾"
-                android:textSize="12sp"
-                android:textColor="@color/text_primary"
-                android:background="@drawable/bg_search_input"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:gravity="center"
-                android:clickable="true"
-                android:focusable="true" />
+                android:text="유형 ▾" />
 
             <TextView
                 android:id="@+id/chipSort"
+                style="@style/FilterChip"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:text="관련성 ▾"
-                android:textSize="12sp"
-                android:textColor="@color/text_primary"
-                android:background="@drawable/bg_search_input"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:gravity="center"
-                android:clickable="true"
-                android:focusable="true" />
+                android:layout_marginStart="8dp"
+                android:text="관련성 ▾" />
 
             <TextView
                 android:id="@+id/chipDate"
+                style="@style/FilterChip"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
                 android:layout_marginStart="8dp"
-                android:text="업로드 날짜 ▾"
-                android:textSize="12sp"
-                android:textColor="@color/text_primary"
-                android:background="@drawable/bg_search_input"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:gravity="center"
-                android:clickable="true"
-                android:focusable="true" />
+                android:text="업로드 날짜 ▾" />
 
             <TextView
                 android:id="@+id/chipDuration"
+                style="@style/FilterChip"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
                 android:layout_marginStart="8dp"
-                android:text="길이 ▾"
-                android:textSize="12sp"
-                android:textColor="@color/text_primary"
-                android:background="@drawable/bg_search_input"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:gravity="center"
-                android:clickable="true"
-                android:focusable="true" />
+                android:text="길이 ▾" />
         </LinearLayout>
     </HorizontalScrollView>
 

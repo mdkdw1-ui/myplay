@@ -42,132 +42,92 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBookmark"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="☆"
-                    android:textSize="14sp"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="16sp"
+                    android:contentDescription="북마크" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSpeed"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="1.0x"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="12sp"
+                    android:contentDescription="재생 속도" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnCc"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="CC"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="12sp"
+                    android:contentDescription="자막" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnLiveSub"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="🎙"
-                    android:textSize="14sp"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="16sp"
+                    android:contentDescription="실시간 자막" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnAudioMode"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="🎵"
-                    android:textSize="14sp"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="16sp"
+                    android:contentDescription="오디오 모드" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPip"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="PiP"
-                    android:textSize="11sp"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="12sp"
+                    android:contentDescription="화면 속 화면" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnFullscreen"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="Full"
-                    android:textSize="11sp"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="12sp"
+                    android:contentDescription="전체 화면" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnZoom"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="1x"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:textSize="12sp"
+                    android:contentDescription="화면 확대" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMore"
-                    style="@style/Widget.MaterialComponents.Button"
+                    style="@style/VideoControlChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="6dp"
                     android:text="⋯"
                     android:textSize="18sp"
-                    android:textStyle="bold"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:backgroundTint="#33FFFFFF"
-                    app:cornerRadius="20dp" />
+                    android:contentDescription="더보기" />
             </LinearLayout>
         </HorizontalScrollView>
 
@@ -208,7 +168,7 @@
             android:layout_width="120dp"
             android:layout_height="match_parent"
             android:layout_gravity="start|center_vertical"
-            android:background="#66000000"
+            android:background="@color/scrim_light"
             android:visibility="gone">
             <TextView
                 android:layout_width="wrap_content"
@@ -225,7 +185,7 @@
             android:layout_width="120dp"
             android:layout_height="match_parent"
             android:layout_gravity="end|center_vertical"
-            android:background="#66000000"
+            android:background="@color/scrim_light"
             android:visibility="gone">
             <TextView
                 android:layout_width="wrap_content"
@@ -242,7 +202,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="#CC000000"
+            android:background="@color/scrim_strong"
             android:orientation="vertical"
             android:padding="10dp"
             android:visibility="gone">
@@ -261,8 +221,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:text="REC · 실시간 자막 (Groq)"
-                    android:textColor="#FF2D55"
-                    android:textSize="10sp"
+                    android:textColor="@color/accent"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
             <TextView
@@ -283,7 +243,7 @@
             android:layout_height="match_parent"
             android:orientation="vertical"
             android:gravity="center"
-            android:background="#CC000000"
+            android:background="@color/scrim_strong"
             android:visibility="gone">
             <TextView
                 android:layout_width="wrap_content"
@@ -319,7 +279,7 @@
             android:layout_gravity="center"
             android:orientation="vertical"
             android:gravity="bottom"
-            android:background="#CC000000"
+            android:background="@color/scrim_strong"
             android:padding="6dp"
             android:visibility="gone">
             <TextView
@@ -368,7 +328,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:padding="12dp"
-                android:background="#99000000"
+                android:background="@color/scrim_soft"
                 android:text="🔒 잠금됨 · 탭해서 해제"
                 android:textColor="#FFFFFF"
                 android:textSize="13sp" />
@@ -380,7 +340,7 @@
         android:layout_height="45dp"
         android:layout_gravity="top|end"
         android:layout_margin="12dp"
-        android:background="#CC000000"
+        android:background="@color/scrim_strong"
         android:visibility="gone"
         android:clickable="true"
         android:focusable="true">
@@ -400,7 +360,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="#AA000000"
+        android:background="@color/scrim_panel"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
         android:paddingTop="4dp"
@@ -411,16 +371,26 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:max="1000"
+            android:splitTrack="false"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
             android:progressTint="@color/accent"
             android:thumbTint="@color/accent" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSplitChapter"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
+            style="@style/GhostButton"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_gravity="end"
             android:layout_marginTop="4dp"
-            android:text="✂ 여기서 곡 끊기"
-            android:textSize="12sp" />
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:textSize="12sp"
+            android:textColor="@color/text_secondary"
+            android:text="✂ 여기서 곡 끊기" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -433,16 +403,18 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="0:00"
-                android:textSize="11sp"
-                android:textColor="@color/text_primary" />
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_secondary" />
 
             <TextView
                 android:id="@+id/tvPlayerDur"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0:00"
-                android:textSize="11sp"
-                android:textColor="@color/text_primary" />
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_secondary" />
         </LinearLayout>
     </LinearLayout>
 
@@ -456,7 +428,7 @@
         android:gravity="center"
         android:paddingTop="6dp"
         android:paddingBottom="6dp"
-        android:background="#CC000000">
+        android:background="@color/scrim_strong">
 
         <ImageButton
             android:id="@+id/btnPrevTrack"
@@ -478,13 +450,14 @@
 
         <ImageButton
             android:id="@+id/btnPlayPause"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_play_button"
+            android:elevation="8dp"
             android:src="@android:drawable/ic_media_play"
-            android:tint="@color/text_primary"
+            android:tint="@color/white"
             android:contentDescription="재생/일시정지" />
 
         <ImageButton
@@ -536,6 +509,8 @@
                 android:layout_marginTop="8dp"
                 android:textSize="13sp"
                 android:textColor="@color/accent"
+                android:minHeight="40dp"
+                android:gravity="center_vertical"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp"
                 android:clickable="true"
@@ -653,7 +628,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:text="AI 요약"
-                        android:textSize="10sp"
+                        android:textSize="11sp"
                         android:textColor="@color/text_tertiary"
                         android:background="@drawable/bg_badge"
                         android:paddingStart="8dp"

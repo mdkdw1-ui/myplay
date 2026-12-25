@@ -11,7 +11,7 @@
         android:layout_width="40dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
-        android:background="#666666"
+        android:background="@drawable/bg_handle_pill"
         android:layout_marginBottom="16dp" />
 
     <TextView

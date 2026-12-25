@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingBottom="56dp">
+        android:paddingBottom="64dp">
 
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -21,11 +21,14 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="20dp"
-        android:paddingBottom="0dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="20dp"
+        android:paddingBottom="4dp"
         android:text="🎧 로컬 파일"
         android:textSize="22sp"
         android:textStyle="bold"
+        android:letterSpacing="-0.01"
         android:textColor="@color/text_primary" />
 
     <com.google.android.material.tabs.TabLayout
@@ -35,7 +38,9 @@
         android:background="@color/bg_dark"
         app:tabTextColor="@color/text_secondary"
         app:tabSelectedTextColor="@color/accent"
-        app:tabIndicatorColor="@color/accent" />
+        app:tabIndicatorColor="@color/accent"
+        app:tabIndicatorFullWidth="false"
+        app:tabRippleColor="@color/ripple_light" />
 
     <ProgressBar
         android:id="@+id/progress"
@@ -61,11 +66,13 @@
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="64dp"
         android:layout_gravity="bottom"
-        android:background="@color/bg_surface"
-        app:itemIconTint="@color/text_primary"
-        app:itemTextColor="@color/text_primary"
+        android:background="@drawable/bg_bottom_nav"
+        android:elevation="8dp"
+        app:itemIconTint="@color/bottom_nav_item"
+        app:itemTextColor="@color/bottom_nav_item"
+        app:itemRippleColor="@color/ripple_light"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
 

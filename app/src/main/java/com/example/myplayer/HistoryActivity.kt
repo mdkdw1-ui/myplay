@@ -126,10 +126,11 @@ class HistoryActivity : AppCompatActivity() {
                 this@HistoryActivity,
                 if (selected) R.color.white else R.color.text_primary
             ))
-            if (selected) setBackgroundColor(0xFFFF2D55.toInt())
-            else setBackgroundResource(R.drawable.bg_search_input)
-            val p = (12 * resources.displayMetrics.density).toInt()
+            if (selected) setBackgroundResource(R.drawable.bg_chip_selected)
+            else setBackgroundResource(R.drawable.bg_chip)
+            val p = (14 * resources.displayMetrics.density).toInt()
             val pv = (6 * resources.displayMetrics.density).toInt()
+            minHeight = (40 * resources.displayMetrics.density).toInt()
             setPadding(p, pv, p, pv)
             layoutParams = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,

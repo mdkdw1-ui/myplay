@@ -6,10 +6,19 @@
     <color name="accent">#FF2D55</color>
     <color name="accent_dark">#E01E45</color>
     <color name="accent_glow">#33FF2D55</color>
+    <color name="accent_soft">#26FF2D55</color>
+    <!-- 본문 대비: bg_dark 기준 5:1 이상이 되도록 조정 (이전 text_tertiary #5A5A5F는 2.9:1) -->
     <color name="text_primary">#F5F5F7</color>
-    <color name="text_secondary">#8E8E93</color>
-    <color name="text_tertiary">#5A5A5F</color>
+    <color name="text_secondary">#9C9CA6</color>
+    <color name="text_tertiary">#80808A</color>
     <color name="divider">#26262A</color>
+    <color name="stroke_subtle">#2A2A35</color>
+    <color name="ripple_light">#26FFFFFF</color>
+    <color name="control_scrim">#33FFFFFF</color>
+    <color name="scrim_light">#66000000</color>
+    <color name="scrim_soft">#99000000</color>
+    <color name="scrim_strong">#CC000000</color>
+    <color name="scrim_panel">#AA000000</color>
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>
     <color name="spinner">#E5E5E7</color>
