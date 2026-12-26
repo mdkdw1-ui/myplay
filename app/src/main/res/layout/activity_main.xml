@@ -512,28 +512,23 @@
             android:paddingBottom="80dp">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                style="@style/EmptyIcon"
                 android:text="▶"
-                android:textSize="56sp"
                 android:textColor="@color/accent" />
 
             <TextView
+                style="@style/EmptyTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:text="검색해서 시작하세요"
-                android:textSize="17sp"
-                android:textStyle="bold"
-                android:textColor="@color/text_primary" />
+                android:layout_marginTop="18dp"
+                android:text="검색해서 시작하세요" />
 
             <TextView
+                style="@style/EmptyDesc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="동영상 검색이나 아래 바로가기로 바로 시작할 수 있어요"
-                android:textSize="13sp"
-                android:textColor="@color/text_secondary" />
+                android:layout_marginTop="8dp"
+                android:text="동영상 검색이나 아래 바로가기로 바로 시작할 수 있어요" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnStartSearch"

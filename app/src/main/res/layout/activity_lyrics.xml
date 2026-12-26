@@ -99,7 +99,8 @@
         android:layout_marginTop="60dp"
         android:gravity="center"
         android:text="🎤\n\n가사를 불러올 수 없습니다"
-        android:textSize="14sp"
+        android:textSize="15sp"
+        android:lineSpacingExtra="3dp"
         android:textColor="@color/text_secondary"
         android:visibility="gone" />
 

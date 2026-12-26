@@ -62,26 +62,22 @@
                 android:visibility="gone">
 
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🎵"
-                    android:textSize="48sp" />
+                    style="@style/EmptyIcon"
+                    android:text="🎵" />
 
                 <TextView
+                    style="@style/EmptyTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="아직 추천할 플레이리스트가 없습니다"
-                    android:textSize="16sp"
-                    android:textColor="@color/text_primary" />
+                    android:layout_marginTop="18dp"
+                    android:text="아직 추천할 플레이리스트가 없습니다" />
 
                 <TextView
+                    style="@style/EmptyDesc"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="몇 곡 재생하고 다시 오세요"
-                    android:textSize="13sp"
-                    android:textColor="@color/text_secondary" />
+                    android:text="몇 곡 재생하고 다시 오세요" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

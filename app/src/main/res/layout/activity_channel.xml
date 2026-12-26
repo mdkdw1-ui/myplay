@@ -19,7 +19,8 @@
             android:layout_width="88dp"
             android:layout_height="88dp"
             android:scaleType="centerCrop"
-            android:background="@color/bg_elevated" />
+            android:background="@drawable/bg_avatar_circle"
+            android:clipToOutline="true" />
 
         <TextView
             android:id="@+id/tvChannelName"

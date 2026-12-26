@@ -106,8 +106,9 @@ class StatsActivity : AppCompatActivity() {
     private fun makeEmptyText(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 13f
+        gravity = Gravity.CENTER
         setTextColor(ContextCompat.getColor(this@StatsActivity, R.color.text_secondary))
-        setPadding(0, 8, 0, 8)
+        setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, (12 * resources.displayMetrics.density).toInt())
     }
 
     private fun makeChannelRow(rank: Int, name: String, count: Int, max: Float): View {
@@ -141,10 +142,6 @@ class StatsActivity : AppCompatActivity() {
 
         // 바
         val track = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (6 * resources.displayMetrics.density).toInt()
-            ).apply { topMargin = (4 * resources.displayMetrics.density).toInt() }
             setBackgroundResource(R.drawable.bg_progress_track)
         }
 
@@ -154,7 +151,11 @@ class StatsActivity : AppCompatActivity() {
                 (6 * resources.displayMetrics.density).toInt()
             ).apply { topMargin = (4 * resources.displayMetrics.density).toInt() }
         }
-        barContainer.addView(track)
+        // 트랙과 채움 막대가 같은 위치에서 겹치도록 동일 크기로 배치 (시각 정렬)
+        barContainer.addView(track, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+        ))
 
         val fill = View(this).apply {
             setBackgroundResource(R.drawable.bg_progress_fill)

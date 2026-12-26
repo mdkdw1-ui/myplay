@@ -115,4 +115,37 @@
         <item name="backgroundTint">@color/control_scrim</item>
         <item name="cornerRadius">22dp</item>
     </style>
+
+    <!-- 보조 화면 상단 제목 (통계·가져오기 등) -->
+    <style name="ScreenTitle">
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+
+    <!-- 빈 상태: 원형 아이콘 배지 (76dp) -->
+    <style name="EmptyIcon">
+        <item name="android:layout_width">76dp</item>
+        <item name="android:layout_height">76dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:background">@drawable/bg_empty_icon</item>
+    </style>
+
+    <!-- 빈 상태: 제목 -->
+    <style name="EmptyTitle">
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:gravity">center</item>
+    </style>
+
+    <!-- 빈 상태: 설명 -->
+    <style name="EmptyDesc">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:gravity">center</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
 </resources>

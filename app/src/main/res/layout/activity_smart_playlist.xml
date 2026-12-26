@@ -12,14 +12,12 @@
         android:paddingBottom="32dp">
 
         <TextView
+            style="@style/ScreenTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:paddingStart="20dp"
             android:paddingEnd="20dp"
-            android:text="🎧 스마트 플레이리스트"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:textColor="@color/text_primary" />
+            android:text="🎧 스마트 플레이리스트" />
 
         <TextView
             android:id="@+id/tvSubtitle"
@@ -58,26 +56,22 @@
             android:visibility="gone">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🎧"
-                android:textSize="48sp" />
+                style="@style/EmptyIcon"
+                android:text="🎧" />
 
             <TextView
+                style="@style/EmptyTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="시청 기록이 부족합니다"
-                android:textSize="16sp"
-                android:textColor="@color/text_primary" />
+                android:layout_marginTop="18dp"
+                android:text="시청 기록이 부족합니다" />
 
             <TextView
+                style="@style/EmptyDesc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="영상을 2~3개 시청 후 다시 시도하세요"
-                android:textSize="13sp"
-                android:textColor="@color/text_secondary" />
+                android:text="영상을 2~3개 시청 후 다시 시도하세요" />
         </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

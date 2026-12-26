@@ -57,24 +57,20 @@
             android:gravity="center"
             android:visibility="gone">
             <TextView
+                style="@style/EmptyIcon"
+                android:text="📂" />
+            <TextView
+                style="@style/EmptyTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="📂"
-                android:textSize="48sp" />
+                android:layout_marginTop="18dp"
+                android:text="저장한 플레이리스트가 없습니다" />
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="저장한 플레이리스트가 없습니다"
-                android:textSize="16sp"
-                android:textColor="@color/text_primary" />
-            <TextView
+                style="@style/EmptyDesc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="영상 롱프레스 → 다중 선택 → 저장"
-                android:textSize="13sp"
-                android:textColor="@color/text_secondary" />
+                android:text="영상 롱프레스 → 다중 선택 → 저장" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
