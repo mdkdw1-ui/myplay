@@ -320,7 +320,7 @@ class LocalMediaActivity : AppCompatActivity() {
             val baseColor = palette[idx]
             // 반투명 배경
             val bg = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 28f
+                cornerRadius = 10f * holder.itemView.resources.displayMetrics.density
                 setColor((baseColor and 0x00FFFFFF) or 0x33000000)
             }
             holder.iconWrap.background = bg

@@ -67,8 +67,8 @@ class TranscriptAdapter(
 
         // 현재 재생 위치 강조
         val isCurrent = item.startMs <= currentPosMs && currentPosMs < item.endMs
-        holder.itemView.setBackgroundColor(
-            if (isCurrent) Color.parseColor("#33FF2D55") else Color.TRANSPARENT
+        holder.itemView.setBackgroundResource(
+            if (isCurrent) R.drawable.bg_transcript_current else R.drawable.bg_transcript_row
         )
 
         holder.itemView.setOnClickListener { onClick(item) }

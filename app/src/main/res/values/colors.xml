@@ -19,6 +19,7 @@
     <color name="scrim_soft">#99000000</color>
     <color name="scrim_strong">#CC000000</color>
     <color name="scrim_panel">#AA000000</color>
+    <color name="scrim_max">#F2000000</color>
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>
     <color name="spinner">#E5E5E7</color>
