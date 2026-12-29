@@ -3117,7 +3117,8 @@ private fun playNextRelated() {
             "📐 PIP 크기",
             "🖼 홈 누르면 자동 PiP",
             "⚙️ 자막 스타일",
-            if (liveSubtitleActive) "🔴 실시간 자막 끄기" else "🟢 실시간 자막 켜기"
+            if (liveSubtitleActive) "🔴 실시간 자막 끄기" else "🟢 실시간 자막 켜기",
+            "⏰ 수면 타이머"
         )
         AlertDialog.Builder(this)
             .setTitle("더보기")
@@ -3132,6 +3133,7 @@ private fun playNextRelated() {
                     6 -> toggleAutoPip()
                     7 -> showSubtitleStyleDialog()
                     8 -> toggleLiveSubtitle()
+                    9 -> SleepTimerDialog.show(this)
                 }
             }
             .show()

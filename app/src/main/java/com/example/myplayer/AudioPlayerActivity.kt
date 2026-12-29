@@ -3771,7 +3771,8 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                     "📑 챕터 목록"
                 ,
                                         "🔄 챕터 재인식",
-                    "🔍 Track 2 Google 검색"
+                    "🔍 Track 2 Google 검색",
+                    "⏰ 수면 타이머"
                                     )) { _, which ->
                     when (which) {
                         0 -> saveCurrentToPlaylist() 
@@ -3802,6 +3803,7 @@ private fun loadAudio(videoId: String, isInitial: Boolean = false) {
                         10 -> showChapterBottomSheet()
                                         11 -> requestChapterReidentify()
                         12 -> openGoogleSongSearch()
+                        13 -> SleepTimerDialog.show(this)
                     }
                 }
                 .show()

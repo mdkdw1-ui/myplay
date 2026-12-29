@@ -7,6 +7,7 @@ import android.content.Intent
 import android.view.KeyEvent
 import android.net.Uri
 import android.util.Log
+import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -43,6 +44,12 @@ private var resolvingNext = false
     private val endListener = object : Player.Listener {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // v1.984: 수면 타이머 '이 영상·곡이 끝나면' — 트랙이 끝나 다음 항목으로 넘어가는 순간 멈춥니다.
+            if (sleepEndOfTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                sleepEndOfTrack = false
+                try { exoPlayer?.pause() } catch (_: Exception) {}
+                Log.d("PlaybackService", "sleep timer(end of track) → pause")
+            }
             val newId = mediaItem?.mediaId ?: return
 
             // ★★★ 모든 곡 (로컬 + YouTube) prefs/QueueManager 업데이트 (근본 해결)
@@ -99,6 +106,14 @@ private var resolvingNext = false
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 val p = exoPlayer
+
+                // v1.984: 수면 타이머 '이 영상·곡이 끝나면' — 다음 곡을 찾지 않고 여기서 멈춥니다.
+                if (sleepEndOfTrack) {
+                    sleepEndOfTrack = false
+                    try { p?.pause() } catch (_: Exception) {}
+                    Log.d("PlaybackService", "STATE_ENDED & sleepEndOfTrack → pause")
+                    return
+                }
 
 
                 if (autoNextDisabled) {
@@ -1261,6 +1276,51 @@ private fun nextTrack() {
             private set
         var nextTrackHandler: (() -> Unit)? = null
         @Volatile var autoNextDisabled: Boolean = false
+
+        // ★★★ v1.984: 수면 타이머 ★★★  언제(delay) 또는 트랙이 끝나면 재생을 멈춥니다.
+        @Volatile var sleepAtMs: Long = 0L
+            private set
+        @Volatile var sleepEndOfTrack: Boolean = false
+            internal set
+        val isSleepTimerActive: Boolean
+            get() = sleepAtMs > 0L || sleepEndOfTrack
+
+        private val sleepHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val sleepRunnable = Runnable {
+            sleepAtMs = 0L
+            sleepEndOfTrack = false
+            try {
+                exoPlayer?.let { player ->
+                    if (player.isPlaying) player.pause()
+                    Log.d("PlaybackService", "sleep timer → pause")
+                }
+                Toast.makeText(MyApp.instance, "⏰ 수면 타이머 — 재생을 멈췄습니다", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+        }
+
+        /** minutes <= 0: 해제, [SleepTimerPolicy.END_OF_TRACK]: 현재 트랙이 끝나면 정지, 그 외: 분 후 정지. */
+        fun setSleepTimer(minutes: Int) {
+            sleepHandler.removeCallbacks(sleepRunnable)
+            if (minutes <= 0) {
+                sleepAtMs = 0L
+                sleepEndOfTrack = false
+                return
+            }
+            if (minutes == SleepTimerPolicy.END_OF_TRACK) {
+                sleepAtMs = 0L
+                sleepEndOfTrack = true
+                return
+            }
+            sleepAtMs = System.currentTimeMillis() + minutes * 60_000L
+            sleepEndOfTrack = false
+            sleepHandler.postDelayed(sleepRunnable, minutes * 60_000L)
+        }
+
+        fun cancelSleepTimer() {
+            sleepHandler.removeCallbacks(sleepRunnable)
+            sleepAtMs = 0L
+            sleepEndOfTrack = false
+        }
 
         // ★ 서비스 인스턴스 참조 (StopServiceReceiver에서 사용)
         @Volatile var instance: PlaybackService? = null
