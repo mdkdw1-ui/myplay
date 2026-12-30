@@ -47,6 +47,9 @@ class PlaylistDetailActivity : AppCompatActivity() {
             playFrom(items.first())
         }
 
+        // v1.985: 플레이리스트 전체를 제목·링크 글로 공유합니다.
+        findViewById<View>(R.id.btnShare)?.setOnClickListener { sharePlaylist() }
+
         findViewById<View>(R.id.btnDelete).setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("플레이리스트 삭제")
@@ -65,6 +68,29 @@ class PlaylistDetailActivity : AppCompatActivity() {
         }
 
         loadItems()
+    }
+
+    /** v1.985: 지금 목록의 곡 제목과 유튜브 링크를 글로 만들어 시스템 공유 시트로 보냅니다. */
+    private fun sharePlaylist() {
+        val items = adapter.currentItems()
+        if (items.isEmpty()) {
+            Toast.makeText(this, "빈 플레이리스트", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val body = PlaylistShare.formatText(
+            playlistName,
+            items.map { PlaylistShare.Track(it.title, it.videoId) }
+        )
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, playlistName)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        try {
+            startActivity(Intent.createChooser(send, "플레이리스트 공유"))
+        } catch (_: Exception) {
+            Toast.makeText(this, "공유할 앱이 없습니다", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun loadItems() {

@@ -37,7 +37,9 @@ class MyPlaylistsActivity : AppCompatActivity() {
                     putExtra("PLAYLIST_NAME", pl.name)
                 })
             },
-            onDelete = { pl -> confirmDelete(pl) }
+            onDelete = { pl -> confirmDelete(pl) },
+            onShare = { pl -> sharePlaylist(pl) },
+            onCopyLinks = { pl -> copyPlaylistLinks(pl) }
         )
         recycler.layoutManager = LinearLayoutManager(this)
         recycler.adapter = adapter
@@ -49,6 +51,48 @@ class MyPlaylistsActivity : AppCompatActivity() {
                     emptyBox.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
                     recycler.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
                 }
+        }
+    }
+
+    /** v1.985: 플레이리스트를 제목·링크 글로 만들어 공유합니다. */
+    private fun sharePlaylist(pl: SavedPlaylistEntity) {
+        lifecycleScope.launch {
+            val items = HistoryDatabase.get(applicationContext).savedPlaylistDao().getItems(pl.id)
+            val body = PlaylistShare.formatText(
+                pl.name,
+                items.map { PlaylistShare.Track(it.title, it.videoId) }
+            )
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, pl.name)
+                putExtra(Intent.EXTRA_TEXT, body)
+            }
+            try {
+                startActivity(Intent.createChooser(send, "플레이리스트 공유"))
+            } catch (_: Exception) {
+                Toast.makeText(this@MyPlaylistsActivity, "공유할 앱이 없습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** v1.985: 플레이리스트의 유튜브 링크만 한 줄에 하나씩 클립보드에 복사합니다. */
+    private fun copyPlaylistLinks(pl: SavedPlaylistEntity) {
+        lifecycleScope.launch {
+            val items = HistoryDatabase.get(applicationContext).savedPlaylistDao().getItems(pl.id)
+            val links = PlaylistShare.linksOnly(items.map { PlaylistShare.Track(it.title, it.videoId) })
+            if (links.isEmpty()) {
+                Toast.makeText(this@MyPlaylistsActivity, "복사할 링크가 없습니다", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(
+                android.content.ClipData.newPlainText("플레이리스트 링크", links)
+            )
+            Toast.makeText(
+                this@MyPlaylistsActivity,
+                "링크 ${links.lines().size}개를 복사했습니다",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -70,7 +114,9 @@ class MyPlaylistsActivity : AppCompatActivity() {
 
     class Adapter(
         val onClick: (SavedPlaylistEntity) -> Unit,
-        val onDelete: (SavedPlaylistEntity) -> Unit
+        val onDelete: (SavedPlaylistEntity) -> Unit,
+        val onShare: (SavedPlaylistEntity) -> Unit = {},
+        val onCopyLinks: (SavedPlaylistEntity) -> Unit = {}
     ) : RecyclerView.Adapter<Adapter.VH>() {
         private val items = mutableListOf<SavedPlaylistEntity>()
 
@@ -100,7 +146,14 @@ class MyPlaylistsActivity : AppCompatActivity() {
             holder.itemView.setOnLongClickListener {
                 AlertDialog.Builder(holder.itemView.context)
                     .setTitle(item.name)
-                    .setItems(arrayOf("🗑 삭제")) { _, _ -> onDelete(item) }
+                    // v1.985: 길게 누르면 공유·링크 복사도 할 수 있습니다.
+                    .setItems(arrayOf("📤 공유", "🔗 링크 복사", "🗑 삭제")) { _, which ->
+                        when (which) {
+                            0 -> onShare(item)
+                            1 -> onCopyLinks(item)
+                            2 -> onDelete(item)
+                        }
+                    }
                     .show()
                 true
             }
